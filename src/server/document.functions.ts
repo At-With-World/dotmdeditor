@@ -4,6 +4,7 @@ import { drizzle } from 'drizzle-orm/d1';
 import { and, desc, eq } from 'drizzle-orm';
 import { z } from 'zod';
 import {
+  folders,
   markdownDocuments,
   type MarkdownDocumentEntity,
 } from '../shared/db/schema';
@@ -98,6 +99,7 @@ export const getDocumentByIdFn = createServerFn({ method: 'GET' })
 
 const createDocumentSchema = z.object({
   id: z.string().min(1).optional(),
+  folderId: z.string().min(1).nullable().optional(),
   title: z.string().min(1).max(200),
   rawContent: z.string(),
 });
@@ -111,6 +113,18 @@ export const createDocumentFn = createServerFn({ method: 'POST' })
     const { DB } = getWorkerEnv();
     const db = drizzle(DB);
 
+    const folderId = data.folderId ?? null;
+    if (folderId) {
+      const targetFolder = await db
+        .select({ id: folders.id })
+        .from(folders)
+        .where(and(eq(folders.id, folderId), eq(folders.userId, currentUser.id)))
+        .limit(1);
+      if (targetFolder.length === 0) {
+        throw new Error('Target folder not found.');
+      }
+    }
+
     const now = new Date().toISOString();
     const parsed = parseFrontmatter(data.rawContent);
     const id = data.id ?? crypto.randomUUID();
@@ -118,6 +132,7 @@ export const createDocumentFn = createServerFn({ method: 'POST' })
     const newDoc: MarkdownDocumentEntity = {
       id,
       userId: currentUser.id,
+      folderId,
       title: data.title.trim() || 'Untitled Document',
       frontmatter: parsed.frontmatter,
       rawContent: data.rawContent,
@@ -179,6 +194,7 @@ export const saveDocumentFn = createServerFn({ method: 'POST' })
       await db.insert(markdownDocuments).values({
         id: data.id,
         userId: currentUser.id,
+        folderId: null,
         title: data.title.trim() || 'Untitled Document',
         frontmatter: parsed.frontmatter,
         rawContent: data.rawContent,
@@ -210,6 +226,48 @@ export const renameDocumentFn = createServerFn({ method: 'POST' })
       .update(markdownDocuments)
       .set({
         title: data.title.trim() || 'Untitled Document',
+        updatedAt: now,
+      })
+      .where(
+        and(
+          eq(markdownDocuments.id, data.id),
+          eq(markdownDocuments.userId, currentUser.id),
+        ),
+      );
+
+    return { success: true, updatedAt: now };
+  });
+
+const moveDocumentSchema = z.object({
+  id: z.string().min(1),
+  folderId: z.string().min(1).nullable(),
+});
+
+export const moveDocumentFn = createServerFn({ method: 'POST' })
+  .validator((input: z.infer<typeof moveDocumentSchema>) =>
+    moveDocumentSchema.parse(input),
+  )
+  .handler(async ({ data }): Promise<{ readonly success: true; readonly updatedAt: string }> => {
+    const currentUser = await requireSession();
+    const { DB } = getWorkerEnv();
+    const db = drizzle(DB);
+
+    if (data.folderId) {
+      const targetFolder = await db
+        .select({ id: folders.id })
+        .from(folders)
+        .where(and(eq(folders.id, data.folderId), eq(folders.userId, currentUser.id)))
+        .limit(1);
+      if (targetFolder.length === 0) {
+        throw new Error('Target folder not found.');
+      }
+    }
+
+    const now = new Date().toISOString();
+    await db
+      .update(markdownDocuments)
+      .set({
+        folderId: data.folderId,
         updatedAt: now,
       })
       .where(

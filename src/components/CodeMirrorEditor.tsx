@@ -1,55 +1,59 @@
-import React, { useEffect, useRef } from 'react';
+import React, { useEffect, useImperativeHandle, useRef } from 'react';
 import { EditorState, Compartment } from '@codemirror/state';
 import {
   EditorView,
   keymap,
-  lineNumbers,
   highlightActiveLine,
-  highlightActiveLineGutter,
   placeholder as cmPlaceholder,
 } from '@codemirror/view';
 import { defaultKeymap, history, historyKeymap, indentWithTab } from '@codemirror/commands';
 import { markdown } from '@codemirror/lang-markdown';
 import {
-  defaultHighlightStyle,
   syntaxHighlighting,
   HighlightStyle,
 } from '@codemirror/language';
 import { tags } from '@lezer/highlight';
 import type { CursorPosition, ThemeMode } from '../shared/types';
 
+export type FormatAction =
+  | 'heading'
+  | 'bold'
+  | 'italic'
+  | 'list'
+  | 'checklist'
+  | 'quote'
+  | 'link';
+
+export interface CodeMirrorEditorHandle {
+  readonly applyFormat: (action: FormatAction) => void;
+}
+
 interface CodeMirrorEditorProps {
   readonly value: string;
   readonly onChange: (value: string) => void;
   readonly onCursorChange: (pos: CursorPosition) => void;
   readonly theme: ThemeMode;
+  readonly editorRef?: React.Ref<CodeMirrorEditorHandle>;
 }
 
 const lightTheme = EditorView.theme(
   {
     '&': {
-      backgroundColor: '#ffffff',
-      color: '#0f172a',
+      backgroundColor: '#f8f6f2',
+      color: '#1c1916',
     },
     '.cm-content': {
-      caretColor: '#f48120',
-      padding: '16px 0',
-    },
-    '.cm-gutters': {
-      backgroundColor: '#f8fafc',
-      color: '#94a3b8',
-      borderRight: '1px solid #e2e8f0',
-      paddingRight: '8px',
-    },
-    '.cm-activeLineGutter': {
-      backgroundColor: '#f1f5f9',
-      color: '#0f172a',
+      caretColor: '#c2551a',
+      padding: '28px 32px',
     },
     '.cm-activeLine': {
-      backgroundColor: 'rgba(244, 129, 32, 0.05)',
+      backgroundColor: 'rgba(194, 85, 26, 0.04)',
     },
     '&.cm-focused .cm-selectionBackground, ::selection': {
-      backgroundColor: 'rgba(244, 129, 32, 0.22)',
+      backgroundColor: 'rgba(194, 85, 26, 0.18)',
+    },
+    '.cm-placeholder': {
+      color: '#7c7368',
     },
   },
   { dark: false },
@@ -58,43 +62,48 @@ const lightTheme = EditorView.theme(
 const darkTheme = EditorView.theme(
   {
     '&': {
-      backgroundColor: '#090d16',
-      color: '#f8fafc',
+      backgroundColor: '#141312',
+      color: '#efebe4',
     },
     '.cm-content': {
-      caretColor: '#f48120',
-      padding: '16px 0',
-    },
-    '.cm-gutters': {
-      backgroundColor: '#0f172a',
-      color: '#64748b',
-      borderRight: '1px solid #1e293b',
-      paddingRight: '8px',
-    },
-    '.cm-activeLineGutter': {
-      backgroundColor: '#1e293b',
-      color: '#f8fafc',
+      caretColor: '#e07a3f',
+      padding: '28px 32px',
     },
     '.cm-activeLine': {
-      backgroundColor: 'rgba(244, 129, 32, 0.08)',
+      backgroundColor: 'rgba(224, 122, 63, 0.05)',
     },
     '&.cm-focused .cm-selectionBackground, ::selection': {
-      backgroundColor: 'rgba(244, 129, 32, 0.28)',
+      backgroundColor: 'rgba(224, 122, 63, 0.24)',
+    },
+    '.cm-placeholder': {
+      color: '#82796f',
     },
   },
   { dark: true },
 );
 
+const lightHighlightStyle = HighlightStyle.define([
+  { tag: tags.heading, color: '#1c1916', fontWeight: '600' },
+  { tag: tags.strong, color: '#1c1916', fontWeight: '600' },
+  { tag: tags.emphasis, color: '#5c544b', fontStyle: 'italic' },
+  { tag: tags.link, color: '#c2551a', textDecoration: 'underline' },
+  { tag: tags.url, color: '#c2551a' },
+  { tag: tags.monospace, color: '#5c544b', fontFamily: 'var(--font-mono)' },
+  { tag: tags.quote, color: '#5c544b' },
+  { tag: tags.meta, color: '#7c7368' },
+  { tag: tags.comment, color: '#7c7368' },
+]);
+
 const darkHighlightStyle = HighlightStyle.define([
-  { tag: tags.heading, color: '#f48120', fontWeight: '700' },
-  { tag: tags.strong, color: '#f8fafc', fontWeight: '700' },
-  { tag: tags.emphasis, color: '#cbd5e1', fontStyle: 'italic' },
-  { tag: tags.link, color: '#38bdf8', textDecoration: 'underline' },
-  { tag: tags.url, color: '#38bdf8' },
-  { tag: tags.monospace, color: '#34d399' },
-  { tag: tags.quote, color: '#94a3b8', fontStyle: 'italic' },
-  { tag: tags.meta, color: '#94a3b8' },
-  { tag: tags.comment, color: '#64748b' },
+  { tag: tags.heading, color: '#efebe4', fontWeight: '600' },
+  { tag: tags.strong, color: '#efebe4', fontWeight: '600' },
+  { tag: tags.emphasis, color: '#c7bfb5', fontStyle: 'italic' },
+  { tag: tags.link, color: '#e07a3f', textDecoration: 'underline' },
+  { tag: tags.url, color: '#e07a3f' },
+  { tag: tags.monospace, color: '#c7bfb5', fontFamily: 'var(--font-mono)' },
+  { tag: tags.quote, color: '#a89f94' },
+  { tag: tags.meta, color: '#82796f' },
+  { tag: tags.comment, color: '#82796f' },
 ]);
 
 export const CodeMirrorEditor: React.FC<CodeMirrorEditorProps> = ({
@@ -102,6 +111,7 @@ export const CodeMirrorEditor: React.FC<CodeMirrorEditorProps> = ({
   onChange,
   onCursorChange,
   theme,
+  editorRef,
 }) => {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const viewRef = useRef<EditorView | null>(null);
@@ -113,24 +123,102 @@ export const CodeMirrorEditor: React.FC<CodeMirrorEditorProps> = ({
   onChangeRef.current = onChange;
   onCursorChangeRef.current = onCursorChange;
 
+  useImperativeHandle(
+    editorRef,
+    () => ({
+      applyFormat(action: FormatAction) {
+        const view = viewRef.current;
+        if (!view) return;
+
+        const { from, to } = view.state.selection.main;
+        const selected = view.state.sliceDoc(from, to);
+
+        let insert = '';
+        let cursorOffset = 0;
+
+        switch (action) {
+          case 'heading': {
+            const line = view.state.doc.lineAt(from);
+            view.dispatch({
+              changes: { from: line.from, to: line.from, insert: '## ' },
+              selection: { anchor: from + 3 },
+            });
+            view.focus();
+            return;
+          }
+          case 'bold': {
+            const inner = selected || 'bold text';
+            insert = `**${inner}**`;
+            cursorOffset = selected ? insert.length : 2;
+            break;
+          }
+          case 'italic': {
+            const inner = selected || 'italic text';
+            insert = `*${inner}*`;
+            cursorOffset = selected ? insert.length : 1;
+            break;
+          }
+          case 'list': {
+            const line = view.state.doc.lineAt(from);
+            view.dispatch({
+              changes: { from: line.from, to: line.from, insert: '- ' },
+              selection: { anchor: from + 2 },
+            });
+            view.focus();
+            return;
+          }
+          case 'checklist': {
+            const line = view.state.doc.lineAt(from);
+            view.dispatch({
+              changes: { from: line.from, to: line.from, insert: '- [ ] ' },
+              selection: { anchor: from + 6 },
+            });
+            view.focus();
+            return;
+          }
+          case 'quote': {
+            const line = view.state.doc.lineAt(from);
+            view.dispatch({
+              changes: { from: line.from, to: line.from, insert: '> ' },
+              selection: { anchor: from + 2 },
+            });
+            view.focus();
+            return;
+          }
+          case 'link': {
+            const inner = selected || 'link text';
+            insert = `[${inner}](https://)`;
+            cursorOffset = insert.length - 1;
+            break;
+          }
+        }
+
+        view.dispatch({
+          changes: { from, to, insert },
+          selection: { anchor: from + cursorOffset },
+        });
+        view.focus();
+      },
+    }),
+    [],
+  );
+
   useEffect(() => {
     if (!containerRef.current) return;
 
     const themeExt =
       theme === 'dark'
         ? [darkTheme, syntaxHighlighting(darkHighlightStyle)]
-        : [lightTheme, syntaxHighlighting(defaultHighlightStyle, { fallback: true })];
+        : [lightTheme, syntaxHighlighting(lightHighlightStyle)];
 
     const state = EditorState.create({
       doc: value,
       extensions: [
-        lineNumbers(),
-        highlightActiveLineGutter(),
         highlightActiveLine(),
         history(),
         markdown(),
         EditorView.lineWrapping,
-        cmPlaceholder('Write Markdown with YAML frontmatter, Mermaid diagrams, or KaTeX math...'),
+        cmPlaceholder('Start writing'),
         keymap.of([...defaultKeymap, ...historyKeymap, indentWithTab]),
         themeCompartmentRef.current.of(themeExt),
         EditorView.updateListener.of((update) => {
@@ -168,7 +256,7 @@ export const CodeMirrorEditor: React.FC<CodeMirrorEditorProps> = ({
     const themeExt =
       theme === 'dark'
         ? [darkTheme, syntaxHighlighting(darkHighlightStyle)]
-        : [lightTheme, syntaxHighlighting(defaultHighlightStyle, { fallback: true })];
+        : [lightTheme, syntaxHighlighting(lightHighlightStyle)];
     view.dispatch({
       effects: themeCompartmentRef.current.reconfigure(themeExt),
     });

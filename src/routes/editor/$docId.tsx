@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, createFileRoute } from '@tanstack/react-router';
-import { AlertCircle } from 'lucide-react';
+import { FileQuestion } from 'lucide-react';
 import {
   getDocumentByIdFn,
   saveDocumentFn,
@@ -30,6 +30,8 @@ function EditorDocumentRoute() {
   const {
     theme,
     isOnline,
+    sharedDocIds,
+    openShareModal,
     syncDocumentInList,
     setActiveControls,
     pushToast,
@@ -98,10 +100,11 @@ function EditorDocumentRoute() {
 
       setIsSaving(true);
       try {
+        const cleanTitle = nextTitle.trim() || 'Untitled note';
         const result = await saveDocumentFn({
           data: {
             id: docId,
-            title: nextTitle.trim() || 'Untitled Document',
+            title: cleanTitle,
             rawContent: nextContent,
           },
         });
@@ -110,20 +113,20 @@ function EditorDocumentRoute() {
         setIsSynced(true);
         syncDocumentInList({
           id: docId,
-          title: nextTitle.trim() || 'Untitled Document',
+          title: cleanTitle,
           rawContent: nextContent,
           updatedAt: result.updatedAt,
         });
         if (showToastOnSuccess) {
-          pushToast('success', 'Saved to Cloudflare D1.');
+          pushToast('success', 'Saved');
         }
       } catch (err: unknown) {
         setIsSynced(false);
         pushToast(
           'error',
           err instanceof Error
-            ? `Cloud sync failed (saved locally): ${err.message}`
-            : 'Cloud sync failed — saved to local storage.',
+            ? `Could not save online right now: ${err.message}`
+            : 'Could not save online right now. Your changes are kept on this device.',
         );
       } finally {
         setIsSaving(false);
@@ -163,8 +166,14 @@ function EditorDocumentRoute() {
 
   const handleExportMarkdown = useCallback(() => {
     downloadMarkdownFile(title, rawContent);
-    pushToast('success', 'Exported Markdown (.md) file.');
+    pushToast('success', 'Note downloaded');
   }, [pushToast, rawContent, title]);
+
+  const isShared = sharedDocIds.has(docId);
+
+  const handleOpenShare = useCallback(() => {
+    openShareModal(docId, title.trim() || 'Untitled Document');
+  }, [docId, openShareModal, title]);
 
   // Register document controls in shared HeaderNav
   useEffect(() => {
@@ -178,9 +187,11 @@ function EditorDocumentRoute() {
       title,
       isSynced,
       isSaving,
+      isShared,
       onTitleChange: setTitle,
       onManualSave: handleManualSave,
       onExportMarkdown: handleExportMarkdown,
+      onOpenShare: handleOpenShare,
     });
 
     return () => {
@@ -190,7 +201,9 @@ function EditorDocumentRoute() {
     docId,
     handleExportMarkdown,
     handleManualSave,
+    handleOpenShare,
     isSaving,
+    isShared,
     isSynced,
     serverDoc,
     setActiveControls,
@@ -202,21 +215,23 @@ function EditorDocumentRoute() {
   if (!serverDoc) {
     return (
       <div className="flex-1 flex items-center justify-center p-6">
-        <div className="max-w-md w-full rounded-xl border border-error/50 bg-red-50 dark:bg-red-950/30 text-red-700 dark:text-red-300 p-6 text-center space-y-4">
-          <div className="mx-auto w-12 h-12 rounded-full bg-error/15 text-error flex items-center justify-center">
-            <AlertCircle className="w-6 h-6" />
+        <div className="max-w-sm w-full rounded-2xl border border-border-light dark:border-border-dark bg-surface-light dark:bg-surface-dark p-6 text-center space-y-4">
+          <div className="mx-auto w-12 h-12 rounded-xl bg-surface-muted-light dark:bg-surface-muted-dark text-text-secondary-light dark:text-text-secondary-dark flex items-center justify-center">
+            <FileQuestion className="w-5 h-5" strokeWidth={1.5} />
           </div>
           <div className="space-y-1">
-            <h2 className="text-lg font-semibold">Document Not Found (404)</h2>
-            <p className="text-xs opacity-90">
-              This document does not exist or you do not have permission to view it.
+            <h2 className="font-serif text-xl font-medium text-text-primary-light dark:text-text-primary-dark">
+              Note not found
+            </h2>
+            <p className="text-sm text-text-secondary-light dark:text-text-secondary-dark">
+              This note may have been removed or you may not have access to it.
             </p>
           </div>
           <Link
             to="/editor"
-            className="inline-flex items-center justify-center px-4 py-2 rounded-lg text-xs font-semibold bg-brand-500 hover:bg-brand-600 text-white transition-colors"
+            className="inline-flex items-center justify-center h-9 px-4 rounded-lg text-sm font-medium bg-text-primary-light dark:bg-text-primary-dark text-canvas-light dark:text-canvas-dark hover:opacity-90 transition-opacity"
           >
-            Return to Dashboard
+            Back to documents
           </Link>
         </div>
       </div>
@@ -235,7 +250,6 @@ function EditorDocumentRoute() {
       />
       <StatusBar
         line={cursor.line}
-        col={cursor.ch}
         wordCount={wordCount}
         isOnline={isOnline}
         viewMode={viewMode}

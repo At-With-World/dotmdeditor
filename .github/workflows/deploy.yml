@@ -38,7 +38,7 @@ jobs:
         with:
           apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-          command: d1 migrations apply atwithworld-website-db --remote --yes
+          command: d1 migrations apply atwithworld-website-db --remote -y
 
       - name: Deploy to Cloudflare Workers
         uses: cloudflare/wrangler-action@v3

@@ -5,44 +5,50 @@
 @custom-variant dark (&:where(.dark, .dark *));
 
 @theme {
-  /* Light Mode Palette */
-  --color-canvas-light: #ffffff;
-  --color-surface-light: #f8fafc;
-  --color-surface-muted-light: #f1f5f9;
-  --color-border-light: #e2e8f0;
-  --color-text-primary-light: #0f172a;
-  --color-text-secondary-light: #475569;
+  /* Light Mode Palette (Paper & Ink) */
+  --color-canvas-light: #f8f6f2;
+  --color-surface-light: #ffffff;
+  --color-surface-muted-light: #efeae2;
+  --color-border-light: #e4ddd2;
+  --color-text-primary-light: #1c1916;
+  --color-text-secondary-light: #5c544b;
+  --color-text-muted-light: #7c7368;
 
-  /* Dark Mode Palette */
-  --color-canvas-dark: #090d16;
-  --color-surface-dark: #0f172a;
-  --color-surface-muted-dark: #1e293b;
-  --color-border-dark: #334155;
-  --color-text-primary-dark: #f8fafc;
-  --color-text-secondary-dark: #94a3b8;
+  /* Dark Mode Palette (Warm Graphite) */
+  --color-canvas-dark: #141312;
+  --color-surface-dark: #1b1917;
+  --color-surface-muted-dark: #25221f;
+  --color-border-dark: #2f2b27;
+  --color-text-primary-dark: #efebe4;
+  --color-text-secondary-dark: #a89f94;
+  --color-text-muted-dark: #82796f;
 
-  /* Brand / Action Colors */
-  --color-brand-500: #f48120;
-  --color-brand-600: #e06d12;
-  --color-accent-blue: #0051c3;
+  /* Accent (Terracotta Ink — accessible >= 4.5:1 with white text) */
+  --color-brand-500: #c2551a;
+  --color-brand-600: #a64612;
+  --color-accent-soft: #e07a3f;
 
-  /* Status Colors */
-  --color-success: #10b981;
-  --color-warning: #f59e0b;
-  --color-error: #ef4444;
+  /* Status Colors (toned to sit inside the warm ramp) */
+  --color-success: #2f855a;
+  --color-warning: #b7791f;
+  --color-error: #c53030;
 
   /* Typography */
-  --font-sans: 'Inter', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
-  --font-mono: 'JetBrains Mono', 'Fira Code', Consolas, ui-monospace, monospace;
+  --font-sans: 'Instrument Sans', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+  --font-serif: 'Newsreader', Georgia, 'Times New Roman', serif;
+  --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
+
+  /* Motion */
+  --ease-calm: cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 @layer base {
-
   html,
   body {
     font-family: var(--font-sans);
     background-color: var(--color-canvas-light);
     color: var(--color-text-primary-light);
+    text-rendering: optimizeLegibility;
   }
 
   html.dark,
@@ -52,8 +58,7 @@
   }
 
   code,
-  pre,
-  textarea {
+  pre {
     font-family: var(--font-mono);
   }
 }
@@ -61,9 +66,9 @@
 /* CodeMirror 6 host adjustments */
 .cm-editor {
   height: 100%;
-  font-family: var(--font-mono);
-  font-size: 0.875rem;
-  line-height: 1.65;
+  font-family: var(--font-sans);
+  font-size: 0.9375rem;
+  line-height: 1.75;
 }
 
 .cm-editor.cm-focused {
@@ -72,4 +77,17 @@
 
 .cm-scroller {
   overflow: auto;
+}
+
+.cm-content {
+  max-width: 72ch;
+}
+
+/* Editorial reading prose adjustments */
+.prose-editorial h1,
+.prose-editorial h2,
+.prose-editorial h3 {
+  font-family: var(--font-serif);
+  font-weight: 500;
+  letter-spacing: -0.015em;
 }

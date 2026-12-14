@@ -1,14 +1,22 @@
-import React from 'react';
+import React, { useRef } from 'react';
 import {
-  Calculator,
-  Columns,
-  Edit3,
-  Eye,
-  FileCode2,
-  Network,
+  Bold,
+  BookOpen,
+  Columns2,
+  Heading2,
+  Italic,
+  Link2,
+  List,
+  ListChecks,
+  PenLine,
+  Quote,
 } from 'lucide-react';
 import type { CursorPosition, ThemeMode, ViewMode } from '../shared/types';
-import { CodeMirrorEditor } from './CodeMirrorEditor';
+import {
+  CodeMirrorEditor,
+  type CodeMirrorEditorHandle,
+  type FormatAction,
+} from './CodeMirrorEditor';
 import { MarkdownPreview } from './MarkdownPreview';
 
 interface EditorWorkspaceProps {
@@ -20,6 +28,20 @@ interface EditorWorkspaceProps {
   readonly theme: ThemeMode;
 }
 
+const FORMAT_TOOLS: ReadonlyArray<{
+  readonly action: FormatAction;
+  readonly label: string;
+  readonly icon: React.ComponentType<{ className?: string; strokeWidth?: number }>;
+}> = [
+  { action: 'heading', label: 'Heading', icon: Heading2 },
+  { action: 'bold', label: 'Bold', icon: Bold },
+  { action: 'italic', label: 'Italic', icon: Italic },
+  { action: 'list', label: 'Bullet list', icon: List },
+  { action: 'checklist', label: 'Checklist', icon: ListChecks },
+  { action: 'quote', label: 'Quote', icon: Quote },
+  { action: 'link', label: 'Link', icon: Link2 },
+];
+
 export const EditorWorkspace: React.FC<EditorWorkspaceProps> = ({
   rawContent,
   onContentChange,
@@ -28,65 +50,73 @@ export const EditorWorkspace: React.FC<EditorWorkspaceProps> = ({
   onViewModeChange,
   theme,
 }) => {
+  const editorRef = useRef<CodeMirrorEditorHandle | null>(null);
+  const canEdit = viewMode === 'edit' || viewMode === 'split';
+
   return (
     <div className="flex-1 flex flex-col min-w-0 h-full bg-canvas-light dark:bg-canvas-dark overflow-hidden">
-      {/* View Mode & Active Plugins Toolbar */}
-      <div className="h-10 shrink-0 border-b border-border-light dark:border-border-dark px-3 sm:px-4 flex items-center justify-between gap-2 bg-surface-light/80 dark:bg-surface-dark/80">
-        <div className="flex items-center gap-1.5 sm:gap-2 text-xs text-text-secondary-light dark:text-text-secondary-dark overflow-x-auto">
-          <span className="inline-flex items-center gap-1 bg-surface-muted-light dark:bg-surface-muted-dark px-2 py-0.5 rounded-md shrink-0">
-            <FileCode2 className="w-3.5 h-3.5 text-brand-500" />
-            <span className="hidden sm:inline">YAML Frontmatter</span>
-            <span className="sm:hidden">YAML</span>
-          </span>
-          <span className="inline-flex items-center gap-1 bg-surface-muted-light dark:bg-surface-muted-dark px-2 py-0.5 rounded-md shrink-0">
-            <Network className="w-3.5 h-3.5 text-accent-blue dark:text-sky-400" />
-            <span>Mermaid</span>
-          </span>
-          <span className="inline-flex items-center gap-1 bg-surface-muted-light dark:bg-surface-muted-dark px-2 py-0.5 rounded-md shrink-0">
-            <Calculator className="w-3.5 h-3.5 text-success" />
-            <span>KaTeX</span>
-          </span>
+      {/* Formatting & View Mode Toolbar */}
+      <div className="h-11 shrink-0 border-b border-border-light dark:border-border-dark px-3 sm:px-4 flex items-center justify-between gap-2 bg-surface-light dark:bg-surface-dark">
+        <div className="flex items-center gap-0.5 overflow-x-auto">
+          {canEdit ? (
+            FORMAT_TOOLS.map(({ action, label, icon: Icon }) => (
+              <button
+                key={action}
+                type="button"
+                onClick={() => editorRef.current?.applyFormat(action)}
+                className="h-8 w-8 inline-flex items-center justify-center rounded-lg text-text-secondary-light dark:text-text-secondary-dark hover:bg-surface-muted-light dark:hover:bg-surface-muted-dark hover:text-text-primary-light dark:hover:text-text-primary-dark transition-colors duration-150 shrink-0 cursor-pointer"
+                title={label}
+                aria-label={label}
+              >
+                <Icon className="w-4 h-4" strokeWidth={1.5} />
+              </button>
+            ))
+          ) : (
+            <span className="text-xs text-text-muted-light dark:text-text-muted-dark px-2">
+              Reading view
+            </span>
+          )}
         </div>
 
-        <div className="flex items-center gap-0.5 bg-surface-muted-light dark:bg-surface-muted-dark p-0.5 rounded-lg shrink-0">
+        <div className="flex items-center gap-0.5 bg-surface-muted-light dark:bg-canvas-dark p-1 rounded-lg shrink-0">
           <button
             type="button"
             onClick={() => onViewModeChange('edit')}
-            className={`inline-flex items-center gap-1 px-2.5 py-1 text-xs font-medium rounded-md transition-all cursor-pointer ${
+            className={`h-7 inline-flex items-center gap-1.5 px-2.5 text-xs font-medium rounded-md transition-colors duration-150 cursor-pointer ${
               viewMode === 'edit'
-                ? 'bg-canvas-light dark:bg-surface-dark text-text-primary-light dark:text-text-primary-dark shadow-xs'
+                ? 'bg-surface-light dark:bg-surface-muted-dark text-text-primary-light dark:text-text-primary-dark shadow-[0_1px_2px_rgba(0,0,0,0.06)] dark:shadow-none'
                 : 'text-text-secondary-light dark:text-text-secondary-dark hover:text-text-primary-light dark:hover:text-text-primary-dark'
             }`}
-            title="Edit Mode"
+            title="Write"
           >
-            <Edit3 className="w-3.5 h-3.5" />
-            <span>Edit</span>
+            <PenLine className="w-3.5 h-3.5" strokeWidth={1.5} />
+            <span>Write</span>
           </button>
           <button
             type="button"
             onClick={() => onViewModeChange('split')}
-            className={`hidden sm:inline-flex items-center gap-1 px-2.5 py-1 text-xs font-medium rounded-md transition-all cursor-pointer ${
+            className={`hidden sm:inline-flex h-7 items-center gap-1.5 px-2.5 text-xs font-medium rounded-md transition-colors duration-150 cursor-pointer ${
               viewMode === 'split'
-                ? 'bg-canvas-light dark:bg-surface-dark text-text-primary-light dark:text-text-primary-dark shadow-xs'
+                ? 'bg-surface-light dark:bg-surface-muted-dark text-text-primary-light dark:text-text-primary-dark shadow-[0_1px_2px_rgba(0,0,0,0.06)] dark:shadow-none'
                 : 'text-text-secondary-light dark:text-text-secondary-dark hover:text-text-primary-light dark:hover:text-text-primary-dark'
             }`}
-            title="Split View"
+            title="Write and read side by side"
           >
-            <Columns className="w-3.5 h-3.5" />
+            <Columns2 className="w-3.5 h-3.5" strokeWidth={1.5} />
             <span>Split</span>
           </button>
           <button
             type="button"
             onClick={() => onViewModeChange('preview')}
-            className={`inline-flex items-center gap-1 px-2.5 py-1 text-xs font-medium rounded-md transition-all cursor-pointer ${
+            className={`h-7 inline-flex items-center gap-1.5 px-2.5 text-xs font-medium rounded-md transition-colors duration-150 cursor-pointer ${
               viewMode === 'preview'
-                ? 'bg-canvas-light dark:bg-surface-dark text-text-primary-light dark:text-text-primary-dark shadow-xs'
+                ? 'bg-surface-light dark:bg-surface-muted-dark text-text-primary-light dark:text-text-primary-dark shadow-[0_1px_2px_rgba(0,0,0,0.06)] dark:shadow-none'
                 : 'text-text-secondary-light dark:text-text-secondary-dark hover:text-text-primary-light dark:hover:text-text-primary-dark'
             }`}
-            title="Preview Mode"
+            title="Read"
           >
-            <Eye className="w-3.5 h-3.5" />
-            <span>Preview</span>
+            <BookOpen className="w-3.5 h-3.5" strokeWidth={1.5} />
+            <span>Read</span>
           </button>
         </div>
       </div>
@@ -102,6 +132,7 @@ export const EditorWorkspace: React.FC<EditorWorkspaceProps> = ({
             }`}
           >
             <CodeMirrorEditor
+              editorRef={editorRef}
               value={rawContent}
               onChange={onContentChange}
               onCursorChange={onCursorChange}
@@ -112,13 +143,13 @@ export const EditorWorkspace: React.FC<EditorWorkspaceProps> = ({
 
         {(viewMode === 'preview' || viewMode === 'split') && (
           <div
-            className={`h-full overflow-y-auto bg-surface-light/40 dark:bg-canvas-dark/60 ${
+            className={`h-full overflow-y-auto bg-surface-light dark:bg-surface-dark ${
               viewMode === 'split' ? 'hidden sm:block sm:w-1/2' : 'w-full'
             }`}
           >
             <div
-              className={`p-4 sm:p-6 ${
-                viewMode === 'preview' ? 'max-w-4xl mx-auto' : ''
+              className={`px-6 py-8 sm:px-10 sm:py-10 ${
+                viewMode === 'preview' ? 'max-w-3xl mx-auto' : 'max-w-2xl'
               }`}
             >
               <MarkdownPreview rawContent={rawContent} theme={theme} />

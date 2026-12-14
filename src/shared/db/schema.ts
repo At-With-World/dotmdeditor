@@ -1,4 +1,10 @@
-import { sqliteTable, text, integer, index } from 'drizzle-orm/sqlite-core';
+import {
+  sqliteTable,
+  text,
+  integer,
+  index,
+  type AnySQLiteColumn,
+} from 'drizzle-orm/sqlite-core';
 
 export const user = sqliteTable('user', {
   id: text('id').primaryKey(),
@@ -60,6 +66,26 @@ export type JsonValue =
 
 export type FrontmatterData = Record<string, JsonValue>;
 
+export const folders = sqliteTable(
+  'folders',
+  {
+    id: text('id').primaryKey(),
+    userId: text('user_id')
+      .notNull()
+      .references(() => user.id, { onDelete: 'cascade' }),
+    name: text('name').notNull(),
+    parentId: text('parent_id').references((): AnySQLiteColumn => folders.id, {
+      onDelete: 'set null',
+    }),
+    createdAt: text('created_at').notNull(),
+    updatedAt: text('updated_at').notNull(),
+  },
+  (table) => [
+    index('idx_folders_user_id').on(table.userId),
+    index('idx_folders_parent_id').on(table.parentId),
+  ],
+);
+
 export const markdownDocuments = sqliteTable(
   'markdown_documents',
   {
@@ -67,6 +93,9 @@ export const markdownDocuments = sqliteTable(
     userId: text('user_id')
       .notNull()
       .references(() => user.id, { onDelete: 'cascade' }),
+    folderId: text('folder_id').references(() => folders.id, {
+      onDelete: 'set null',
+    }),
     title: text('title').notNull(),
     frontmatter: text('frontmatter', { mode: 'json' })
       .$type<FrontmatterData>()
@@ -76,9 +105,37 @@ export const markdownDocuments = sqliteTable(
     createdAt: text('created_at').notNull(),
     updatedAt: text('updated_at').notNull(),
   },
-  (table) => [index('idx_markdown_documents_user_id').on(table.userId)],
+  (table) => [
+    index('idx_markdown_documents_user_id').on(table.userId),
+    index('idx_markdown_documents_folder_id').on(table.folderId),
+  ],
+);
+
+export const documentShares = sqliteTable(
+  'document_shares',
+  {
+    id: text('id').primaryKey(),
+    documentId: text('document_id')
+      .notNull()
+      .unique()
+      .references(() => markdownDocuments.id, { onDelete: 'cascade' }),
+    userId: text('user_id')
+      .notNull()
+      .references(() => user.id, { onDelete: 'cascade' }),
+    shareToken: text('share_token').notNull().unique(),
+    isActive: integer('is_active', { mode: 'boolean' }).notNull().default(true),
+    expiresAt: text('expires_at'),
+    createdAt: text('created_at').notNull(),
+    updatedAt: text('updated_at').notNull(),
+  },
+  (table) => [
+    index('idx_document_shares_token').on(table.shareToken),
+    index('idx_document_shares_user_id').on(table.userId),
+  ],
 );
 
 export type UserEntity = typeof user.$inferSelect;
+export type FolderEntity = typeof folders.$inferSelect;
 export type MarkdownDocumentEntity = typeof markdownDocuments.$inferSelect;
+export type DocumentShareEntity = typeof documentShares.$inferSelect;
 export type ViewMode = 'split' | 'edit' | 'preview';

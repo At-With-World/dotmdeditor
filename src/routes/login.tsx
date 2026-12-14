@@ -1,15 +1,6 @@
 import React, { useState } from 'react';
 import { createFileRoute, redirect, useNavigate } from '@tanstack/react-router';
-import {
-  AlertCircle,
-  Calculator,
-  FileCode,
-  FileCode2,
-  Loader2,
-  Moon,
-  Network,
-  Sun,
-} from 'lucide-react';
+import { AlertCircle, Check, Feather, Loader2, Moon, Sun } from 'lucide-react';
 import { signIn, signUp } from '../lib/auth-client';
 import { getSessionFn } from '../server/document.functions';
 import { useTheme } from '../lib/use-theme';
@@ -49,7 +40,9 @@ function LoginPage() {
           password,
         });
         if (result.error) {
-          setErrorMessage(result.error.message ?? 'Registration failed. Please try again.');
+          setErrorMessage(
+            result.error.message ?? 'Could not create your account. Please try again.',
+          );
           return;
         }
       } else {
@@ -58,7 +51,9 @@ function LoginPage() {
           password,
         });
         if (result.error) {
-          setErrorMessage(result.error.message ?? 'Invalid email or password.');
+          setErrorMessage(
+            result.error.message ?? 'The email or password does not match our records.',
+          );
           return;
         }
       }
@@ -66,7 +61,7 @@ function LoginPage() {
       await navigate({ to: '/editor' });
     } catch (err: unknown) {
       setErrorMessage(
-        err instanceof Error ? err.message : 'Authentication error occurred.',
+        err instanceof Error ? err.message : 'Something went wrong. Please try again.',
       );
     } finally {
       setIsSubmitting(false);
@@ -75,167 +70,219 @@ function LoginPage() {
 
   return (
     <div className="min-h-screen flex flex-col bg-canvas-light dark:bg-canvas-dark text-text-primary-light dark:text-text-primary-dark">
-      <header className="h-14 px-4 sm:px-6 flex items-center justify-between border-b border-border-light dark:border-border-dark">
+      <header className="h-14 px-4 sm:px-8 flex items-center justify-between border-b border-border-light dark:border-border-dark">
         <div className="flex items-center gap-2">
-          <div className="bg-brand-500 p-1.5 rounded-lg text-white">
-            <FileCode className="w-5 h-5" />
-          </div>
-          <span className="font-bold tracking-tight text-base">dotmdeditor</span>
-          <span className="text-xs px-2 py-0.5 rounded-md bg-surface-muted-light dark:bg-surface-muted-dark text-text-secondary-light dark:text-text-secondary-dark hidden sm:inline">
-            atwithworld.com
-          </span>
+          <Feather
+            className="w-4 h-4 text-brand-500 dark:text-accent-soft"
+            strokeWidth={1.5}
+          />
+          <span className="font-medium text-base tracking-tight">dotmdeditor</span>
         </div>
 
         <button
           type="button"
           onClick={toggleTheme}
-          className="p-2 rounded-lg hover:bg-surface-muted-light dark:hover:bg-surface-muted-dark text-text-secondary-light dark:text-text-secondary-dark transition-colors cursor-pointer"
-          aria-label="Toggle Theme"
+          className="h-9 w-9 inline-flex items-center justify-center rounded-lg hover:bg-surface-muted-light dark:hover:bg-surface-muted-dark text-text-secondary-light dark:text-text-secondary-dark transition-colors duration-150 cursor-pointer"
+          aria-label={theme === 'dark' ? 'Switch to light theme' : 'Switch to dark theme'}
         >
-          {theme === 'dark' ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
+          {theme === 'dark' ? (
+            <Sun className="w-4 h-4" strokeWidth={1.5} />
+          ) : (
+            <Moon className="w-4 h-4" strokeWidth={1.5} />
+          )}
         </button>
       </header>
 
-      <main className="flex-1 flex items-center justify-center p-4 sm:p-6">
-        <div className="w-full max-w-md space-y-6">
-          <div className="text-center space-y-2">
-            <h1 className="text-2xl sm:text-3xl font-bold tracking-tight">
-              {mode === 'signin' ? 'Sign in to your workspace' : 'Create your account'}
-            </h1>
-            <p className="text-sm text-text-secondary-light dark:text-text-secondary-dark">
-              Advanced Markdown editor synced securely to Cloudflare D1 at the edge.
-            </p>
-          </div>
-
-          <div className="rounded-xl border border-border-light dark:border-border-dark bg-surface-light dark:bg-surface-dark p-6 shadow-sm space-y-5">
-            {/* Mode Switcher */}
-            <div className="grid grid-cols-2 gap-1 p-1 rounded-lg bg-surface-muted-light dark:bg-canvas-dark">
-              <button
-                type="button"
-                onClick={() => {
-                  setMode('signin');
-                  setErrorMessage(null);
-                }}
-                className={`py-2 text-xs font-semibold rounded-md transition-all cursor-pointer ${
-                  mode === 'signin'
-                    ? 'bg-canvas-light dark:bg-surface-muted-dark text-text-primary-light dark:text-text-primary-dark shadow-xs'
-                    : 'text-text-secondary-light dark:text-text-secondary-dark hover:text-text-primary-light dark:hover:text-text-primary-dark'
-                }`}
-              >
-                Sign In
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setMode('signup');
-                  setErrorMessage(null);
-                }}
-                className={`py-2 text-xs font-semibold rounded-md transition-all cursor-pointer ${
-                  mode === 'signup'
-                    ? 'bg-canvas-light dark:bg-surface-muted-dark text-text-primary-light dark:text-text-primary-dark shadow-xs'
-                    : 'text-text-secondary-light dark:text-text-secondary-dark hover:text-text-primary-light dark:hover:text-text-primary-dark'
-                }`}
-              >
-                Create Account
-              </button>
+      <main className="flex-1 flex items-center justify-center px-4 py-12 sm:px-8">
+        <div className="w-full max-w-5xl grid grid-cols-1 lg:grid-cols-12 gap-12 lg:gap-16 items-center">
+          {/* Left column: Plain value statement & realistic document preview */}
+          <div className="lg:col-span-7 space-y-8">
+            <div className="space-y-3 max-w-lg">
+              <h1 className="font-serif text-4xl sm:text-5xl font-medium tracking-[-0.02em] leading-[1.08] text-text-primary-light dark:text-text-primary-dark">
+                A quiet place to write and keep your notes
+              </h1>
+              <p className="text-base text-text-secondary-light dark:text-text-secondary-dark leading-relaxed">
+                Draft long pieces, organize daily notes, and read them clearly on any screen.
+                Everything saves as you type, even when your connection drops.
+              </p>
             </div>
 
-            {errorMessage && (
-              <div
-                role="alert"
-                className="flex items-start gap-2.5 p-3 rounded-lg border border-error/50 bg-red-50 dark:bg-red-950/30 text-red-700 dark:text-red-300 text-xs"
-              >
-                <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
-                <span>{errorMessage}</span>
+            {/* Product preview moment */}
+            <div
+              aria-hidden="true"
+              className="hidden sm:block rounded-2xl border border-border-light dark:border-border-dark bg-surface-light dark:bg-surface-dark overflow-hidden shadow-[0_8px_24px_rgba(28,25,22,0.06)] dark:shadow-none"
+            >
+              <div className="h-10 px-4 border-b border-border-light dark:border-border-dark flex items-center justify-between text-xs text-text-muted-light dark:text-text-muted-dark">
+                <div className="flex items-center gap-2">
+                  <span className="w-2 h-2 rounded-full bg-brand-500 dark:bg-accent-soft" />
+                  <span className="text-text-primary-light dark:text-text-primary-dark font-medium">
+                    Autumn reading list
+                  </span>
+                </div>
+                <span className="tabular-nums">Saved</span>
               </div>
-            )}
 
-            <form onSubmit={(e) => void handleSubmit(e)} className="space-y-4">
-              {mode === 'signup' && (
-                <div className="space-y-1.5">
-                  <label
-                    htmlFor="name"
-                    className="block text-xs font-medium text-text-secondary-light dark:text-text-secondary-dark"
-                  >
-                    Full Name
-                  </label>
-                  <input
-                    id="name"
-                    type="text"
-                    required
-                    value={name}
-                    onChange={(e) => setName(e.target.value)}
-                    placeholder="Ada Lovelace"
-                    className="w-full px-3 py-2 rounded-lg text-sm bg-canvas-light dark:bg-canvas-dark border border-border-light dark:border-border-dark focus:outline-none focus:ring-2 focus:ring-brand-500/60"
-                  />
+              <div className="p-6 space-y-4">
+                <div className="flex flex-wrap gap-x-6 gap-y-1 text-xs text-text-muted-light dark:text-text-muted-dark pb-3 border-b border-border-light dark:border-border-dark">
+                  <span>Updated today</span>
+                  <span>248 words</span>
+                  <span>1 min read</span>
+                </div>
+
+                <div className="space-y-3">
+                  <p className="font-serif text-xl font-medium text-text-primary-light dark:text-text-primary-dark">
+                    Notes from this week
+                  </p>
+                  <p className="text-sm text-text-secondary-light dark:text-text-secondary-dark leading-relaxed">
+                    Keep chapters short and focus on one clear idea per section. Revisit the
+                    opening paragraph after finishing the closing notes so the tone stays even.
+                  </p>
+                  <ul className="space-y-2 pt-1 text-sm text-text-primary-light dark:text-text-primary-dark">
+                    <li className="flex items-center gap-2.5">
+                      <span className="w-4 h-4 rounded bg-brand-500/15 text-brand-500 dark:text-accent-soft inline-flex items-center justify-center shrink-0">
+                        <Check className="w-3 h-3" strokeWidth={2} />
+                      </span>
+                      <span className="text-text-secondary-light dark:text-text-secondary-dark line-through">
+                        Gather quotes from chapter three
+                      </span>
+                    </li>
+                    <li className="flex items-center gap-2.5">
+                      <span className="w-4 h-4 rounded border border-border-light dark:border-border-dark shrink-0" />
+                      <span>Draft summary for Friday discussion</span>
+                    </li>
+                  </ul>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          {/* Right column: Focused sign-in / sign-up card */}
+          <div className="lg:col-span-5 w-full max-w-md mx-auto lg:mx-0">
+            <div className="rounded-2xl border border-border-light dark:border-border-dark bg-surface-light dark:bg-surface-dark p-6 sm:p-8 shadow-[0_8px_24px_rgba(28,25,22,0.05)] dark:shadow-none space-y-6">
+              <div className="space-y-1">
+                <h2 className="text-xl font-medium text-text-primary-light dark:text-text-primary-dark">
+                  {mode === 'signin' ? 'Sign in' : 'Create an account'}
+                </h2>
+                <p className="text-sm text-text-secondary-light dark:text-text-secondary-dark">
+                  {mode === 'signin'
+                    ? 'Open your saved notes and continue writing.'
+                    : 'Start a private space for your notes and drafts.'}
+                </p>
+              </div>
+
+              <div className="grid grid-cols-2 gap-1 p-1 rounded-xl bg-surface-muted-light dark:bg-canvas-dark">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMode('signin');
+                    setErrorMessage(null);
+                  }}
+                  className={`h-8 text-xs font-medium rounded-lg transition-colors duration-150 cursor-pointer ${
+                    mode === 'signin'
+                      ? 'bg-surface-light dark:bg-surface-muted-dark text-text-primary-light dark:text-text-primary-dark shadow-[0_1px_2px_rgba(0,0,0,0.06)] dark:shadow-none'
+                      : 'text-text-secondary-light dark:text-text-secondary-dark hover:text-text-primary-light dark:hover:text-text-primary-dark'
+                  }`}
+                >
+                  Sign in
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMode('signup');
+                    setErrorMessage(null);
+                  }}
+                  className={`h-8 text-xs font-medium rounded-lg transition-colors duration-150 cursor-pointer ${
+                    mode === 'signup'
+                      ? 'bg-surface-light dark:bg-surface-muted-dark text-text-primary-light dark:text-text-primary-dark shadow-[0_1px_2px_rgba(0,0,0,0.06)] dark:shadow-none'
+                      : 'text-text-secondary-light dark:text-text-secondary-dark hover:text-text-primary-light dark:hover:text-text-primary-dark'
+                  }`}
+                >
+                  Create account
+                </button>
+              </div>
+
+              {errorMessage && (
+                <div
+                  role="alert"
+                  className="flex items-start gap-2.5 p-3 rounded-lg border border-error/30 bg-red-50/80 dark:bg-red-950/30 text-red-700 dark:text-red-300 text-xs leading-relaxed"
+                >
+                  <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" strokeWidth={1.5} />
+                  <span>{errorMessage}</span>
                 </div>
               )}
 
-              <div className="space-y-1.5">
-                <label
-                  htmlFor="email"
-                  className="block text-xs font-medium text-text-secondary-light dark:text-text-secondary-dark"
+              <form onSubmit={(e) => void handleSubmit(e)} className="space-y-4">
+                {mode === 'signup' && (
+                  <div className="space-y-1.5">
+                    <label
+                      htmlFor="name"
+                      className="block text-xs font-medium text-text-secondary-light dark:text-text-secondary-dark"
+                    >
+                      Name
+                    </label>
+                    <input
+                      id="name"
+                      type="text"
+                      required
+                      value={name}
+                      onChange={(e) => setName(e.target.value)}
+                      placeholder="Your name"
+                      className="w-full h-10 px-3 rounded-lg text-sm bg-canvas-light dark:bg-canvas-dark border border-border-light dark:border-border-dark text-text-primary-light dark:text-text-primary-dark placeholder:text-text-muted-light dark:placeholder:text-text-muted-dark focus:outline-none focus:ring-2 focus:ring-brand-500/40 focus:border-brand-500 transition-colors duration-150"
+                    />
+                  </div>
+                )}
+
+                <div className="space-y-1.5">
+                  <label
+                    htmlFor="email"
+                    className="block text-xs font-medium text-text-secondary-light dark:text-text-secondary-dark"
+                  >
+                    Email
+                  </label>
+                  <input
+                    id="email"
+                    type="email"
+                    required
+                    autoComplete="email"
+                    value={email}
+                    onChange={(e) => setEmail(e.target.value)}
+                    placeholder="name@example.com"
+                    className="w-full h-10 px-3 rounded-lg text-sm bg-canvas-light dark:bg-canvas-dark border border-border-light dark:border-border-dark text-text-primary-light dark:text-text-primary-dark placeholder:text-text-muted-light dark:placeholder:text-text-muted-dark focus:outline-none focus:ring-2 focus:ring-brand-500/40 focus:border-brand-500 transition-colors duration-150"
+                  />
+                </div>
+
+                <div className="space-y-1.5">
+                  <label
+                    htmlFor="password"
+                    className="block text-xs font-medium text-text-secondary-light dark:text-text-secondary-dark"
+                  >
+                    Password
+                  </label>
+                  <input
+                    id="password"
+                    type="password"
+                    required
+                    minLength={8}
+                    autoComplete={mode === 'signin' ? 'current-password' : 'new-password'}
+                    value={password}
+                    onChange={(e) => setPassword(e.target.value)}
+                    placeholder="At least 8 characters"
+                    className="w-full h-10 px-3 rounded-lg text-sm bg-canvas-light dark:bg-canvas-dark border border-border-light dark:border-border-dark text-text-primary-light dark:text-text-primary-dark placeholder:text-text-muted-light dark:placeholder:text-text-muted-dark focus:outline-none focus:ring-2 focus:ring-brand-500/40 focus:border-brand-500 transition-colors duration-150"
+                  />
+                </div>
+
+                <button
+                  type="submit"
+                  disabled={isSubmitting}
+                  className="w-full h-11 px-4 rounded-lg text-sm font-medium bg-text-primary-light dark:bg-text-primary-dark text-canvas-light dark:text-canvas-dark hover:opacity-90 active:scale-[0.98] transition-[opacity,transform] duration-150 flex items-center justify-center gap-2 disabled:opacity-50 cursor-pointer"
                 >
-                  Email Address
-                </label>
-                <input
-                  id="email"
-                  type="email"
-                  required
-                  autoComplete="email"
-                  value={email}
-                  onChange={(e) => setEmail(e.target.value)}
-                  placeholder="you@atwithworld.com"
-                  className="w-full px-3 py-2 rounded-lg text-sm bg-canvas-light dark:bg-canvas-dark border border-border-light dark:border-border-dark focus:outline-none focus:ring-2 focus:ring-brand-500/60"
-                />
-              </div>
-
-              <div className="space-y-1.5">
-                <label
-                  htmlFor="password"
-                  className="block text-xs font-medium text-text-secondary-light dark:text-text-secondary-dark"
-                >
-                  Password
-                </label>
-                <input
-                  id="password"
-                  type="password"
-                  required
-                  minLength={8}
-                  autoComplete={mode === 'signin' ? 'current-password' : 'new-password'}
-                  value={password}
-                  onChange={(e) => setPassword(e.target.value)}
-                  placeholder="Minimum 8 characters"
-                  className="w-full px-3 py-2 rounded-lg text-sm bg-canvas-light dark:bg-canvas-dark border border-border-light dark:border-border-dark focus:outline-none focus:ring-2 focus:ring-brand-500/60"
-                />
-              </div>
-
-              <button
-                type="submit"
-                disabled={isSubmitting}
-                className="w-full py-2.5 px-4 rounded-lg text-sm font-semibold bg-brand-500 hover:bg-brand-600 text-white transition-colors flex items-center justify-center gap-2 disabled:opacity-60 cursor-pointer"
-              >
-                {isSubmitting && <Loader2 className="w-4 h-4 animate-spin" />}
-                <span>
-                  {mode === 'signin' ? 'Sign In with Email' : 'Create Account'}
-                </span>
-              </button>
-            </form>
-          </div>
-
-          <div className="flex flex-wrap items-center justify-center gap-2 text-xs text-text-secondary-light dark:text-text-secondary-dark">
-            <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-surface-light dark:bg-surface-dark border border-border-light dark:border-border-dark">
-              <FileCode2 className="w-3.5 h-3.5 text-brand-500" />
-              YAML Frontmatter
-            </span>
-            <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-surface-light dark:bg-surface-dark border border-border-light dark:border-border-dark">
-              <Network className="w-3.5 h-3.5 text-accent-blue dark:text-sky-400" />
-              Mermaid Diagrams
-            </span>
-            <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-surface-light dark:bg-surface-dark border border-border-light dark:border-border-dark">
-              <Calculator className="w-3.5 h-3.5 text-success" />
-              KaTeX Math
-            </span>
+                  {isSubmitting && (
+                    <Loader2 className="w-4 h-4 animate-spin" strokeWidth={1.5} />
+                  )}
+                  <span>{mode === 'signin' ? 'Sign in' : 'Create account'}</span>
+                </button>
+              </form>
+            </div>
           </div>
         </div>
       </main>

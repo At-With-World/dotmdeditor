@@ -24,25 +24,31 @@ export const ToastContainer: React.FC<ToastContainerProps> = ({
         <div
           key={toast.id}
           role="alert"
-          className={`pointer-events-auto flex items-start gap-2.5 p-3 rounded-xl border shadow-lg text-xs backdrop-blur-sm ${
+          className={`pointer-events-auto flex items-start gap-2.5 px-3.5 py-3 rounded-xl border text-xs shadow-[0_8px_24px_rgba(28,25,22,0.08)] dark:shadow-none ${
             toast.type === 'error'
-              ? 'border-error/50 bg-red-50/95 dark:bg-red-950/90 text-red-800 dark:text-red-200'
-              : 'border-success/50 bg-emerald-50/95 dark:bg-emerald-950/90 text-emerald-800 dark:text-emerald-200'
+              ? 'border-error/30 bg-surface-light dark:bg-surface-dark text-text-primary-light dark:text-text-primary-dark'
+              : 'border-border-light dark:border-border-dark bg-surface-light dark:bg-surface-dark text-text-primary-light dark:text-text-primary-dark'
           }`}
         >
           {toast.type === 'error' ? (
-            <AlertCircle className="w-4 h-4 shrink-0 text-error mt-0.5" />
+            <AlertCircle
+              className="w-4 h-4 shrink-0 text-error mt-0.5"
+              strokeWidth={1.5}
+            />
           ) : (
-            <CheckCircle2 className="w-4 h-4 shrink-0 text-success mt-0.5" />
+            <CheckCircle2
+              className="w-4 h-4 shrink-0 text-success mt-0.5"
+              strokeWidth={1.5}
+            />
           )}
           <span className="flex-1 leading-relaxed">{toast.message}</span>
           <button
             type="button"
             onClick={() => onDismiss(toast.id)}
-            className="p-0.5 rounded hover:bg-black/10 dark:hover:bg-white/10 cursor-pointer"
-            aria-label="Dismiss notification"
+            className="p-0.5 rounded text-text-muted-light dark:text-text-muted-dark hover:text-text-primary-light dark:hover:text-text-primary-dark transition-colors duration-150 cursor-pointer"
+            aria-label="Close"
           >
-            <X className="w-3.5 h-3.5" />
+            <X className="w-3.5 h-3.5" strokeWidth={1.5} />
           </button>
         </div>
       ))}

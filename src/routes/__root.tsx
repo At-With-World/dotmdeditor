@@ -6,7 +6,7 @@ import {
   Scripts,
   createRootRoute,
 } from '@tanstack/react-router';
-import { AlertCircle } from 'lucide-react';
+import { FileQuestion } from 'lucide-react';
 import appCss from '../app.css?url';
 
 export const Route = createRootRoute({
@@ -14,11 +14,11 @@ export const Route = createRootRoute({
     meta: [
       { charSet: 'utf-8' },
       { name: 'viewport', content: 'width=device-width, initial-scale=1' },
-      { title: 'dotmdeditor — Advanced Edge Markdown Editor' },
+      { title: 'dotmdeditor: Calm writing space' },
       {
         name: 'description',
         content:
-          'Edge-powered Markdown editor with YAML Frontmatter, Mermaid diagrams, KaTeX math, and Cloudflare D1 cloud sync.',
+          'Write, organize, and read your notes in one quiet space that saves automatically.',
       },
     ],
     links: [
@@ -31,7 +31,7 @@ export const Route = createRootRoute({
       },
       {
         rel: 'stylesheet',
-        href: 'https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap',
+        href: 'https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400;500;600&family=JetBrains+Mono:wght@400;500&family=Newsreader:opsz,wght@6..72,400;6..72,500&display=swap',
       },
     ],
   }),
@@ -45,7 +45,7 @@ function RootDocument() {
       <head>
         <HeadContent />
       </head>
-      <body className="min-h-screen bg-canvas-light dark:bg-canvas-dark text-text-primary-light dark:text-text-primary-dark antialiased selection:bg-brand-500 selection:text-white">
+      <body className="min-h-screen bg-canvas-light dark:bg-canvas-dark text-text-primary-light dark:text-text-primary-dark antialiased selection:bg-brand-500/20 selection:text-text-primary-light dark:selection:text-text-primary-dark">
         <Outlet />
         <Scripts />
       </body>
@@ -56,23 +56,23 @@ function RootDocument() {
 function NotFoundPage() {
   return (
     <div className="min-h-screen flex items-center justify-center p-6 bg-canvas-light dark:bg-canvas-dark">
-      <div className="max-w-md w-full rounded-xl border border-error/40 bg-red-50/70 dark:bg-red-950/30 p-6 text-center space-y-4">
-        <div className="mx-auto w-12 h-12 rounded-full bg-error/15 text-error flex items-center justify-center">
-          <AlertCircle className="w-6 h-6" />
+      <div className="max-w-sm w-full rounded-2xl border border-border-light dark:border-border-dark bg-surface-light dark:bg-surface-dark p-6 text-center space-y-4">
+        <div className="mx-auto w-12 h-12 rounded-xl bg-surface-muted-light dark:bg-surface-muted-dark text-text-secondary-light dark:text-text-secondary-dark flex items-center justify-center">
+          <FileQuestion className="w-5 h-5" strokeWidth={1.5} />
         </div>
         <div className="space-y-1">
-          <h1 className="text-xl font-bold text-text-primary-light dark:text-text-primary-dark">
-            404 — Page Not Found
+          <h1 className="font-serif text-2xl font-medium text-text-primary-light dark:text-text-primary-dark">
+            Page not found
           </h1>
           <p className="text-sm text-text-secondary-light dark:text-text-secondary-dark">
-            The document or route you requested could not be found.
+            This note or page may have been moved or removed.
           </p>
         </div>
         <Link
           to="/editor"
-          className="inline-flex items-center justify-center px-4 py-2 rounded-lg text-sm font-semibold bg-brand-500 hover:bg-brand-600 text-white transition-colors"
+          className="inline-flex items-center justify-center h-10 px-5 rounded-lg text-sm font-medium bg-text-primary-light dark:bg-text-primary-dark text-canvas-light dark:text-canvas-dark hover:opacity-90 active:scale-[0.98] transition-[opacity,transform] duration-150"
         >
-          Return to Dashboard
+          Back to documents
         </Link>
       </div>
     </div>

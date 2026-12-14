@@ -3,7 +3,7 @@ import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import remarkMath from 'remark-math';
 import rehypeKatex from 'rehype-katex';
-import { AlertCircle, FileCode2 } from 'lucide-react';
+import { AlertCircle } from 'lucide-react';
 import { parseFrontmatter } from '../lib/markdown';
 import { MermaidDiagram } from './MermaidDiagram';
 import type { ThemeMode } from '../shared/types';
@@ -13,7 +13,7 @@ interface MarkdownPreviewProps {
   readonly theme: ThemeMode;
 }
 
-function formatFrontmatterValue(value: unknown): string {
+function formatDetailValue(value: unknown): string {
   if (Array.isArray(value)) {
     return value.map((item) => String(item)).join(', ');
   }
@@ -23,66 +23,63 @@ function formatFrontmatterValue(value: unknown): string {
   return String(value ?? '');
 }
 
+function formatDetailLabel(key: string): string {
+  const spaced = key.replace(/[-_]+/g, ' ').trim();
+  return spaced.charAt(0).toUpperCase() + spaced.slice(1);
+}
+
 export const MarkdownPreview: React.FC<MarkdownPreviewProps> = ({ rawContent, theme }) => {
   const parsed = useMemo(() => parseFrontmatter(rawContent), [rawContent]);
-  const frontmatterEntries = useMemo(
+  const detailEntries = useMemo(
     () => Object.entries(parsed.frontmatter),
     [parsed.frontmatter],
   );
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-8">
       {parsed.hasFrontmatter && (
-        <div className="rounded-xl border border-border-light dark:border-border-dark bg-surface-light dark:bg-surface-dark p-4">
-          <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-brand-500 mb-3">
-            <FileCode2 className="w-4 h-4" />
-            <span>YAML Frontmatter</span>
-          </div>
-
+        <div className="rounded-xl border border-border-light dark:border-border-dark bg-canvas-light dark:bg-canvas-dark p-4">
           {parsed.frontmatterError ? (
-            <div className="flex items-start gap-2 text-xs text-red-600 dark:text-red-400">
-              <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+            <div className="flex items-start gap-2 text-xs text-error">
+              <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" strokeWidth={1.5} />
               <span>{parsed.frontmatterError}</span>
             </div>
-          ) : frontmatterEntries.length > 0 ? (
-            <dl className="grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-2 text-xs">
-              {frontmatterEntries.map(([key, value]) => (
-                <div
-                  key={key}
-                  className="flex flex-col border-b border-border-light/60 dark:border-border-dark/60 pb-1.5"
-                >
-                  <dt className="font-mono text-[11px] uppercase tracking-wide text-text-secondary-light dark:text-text-secondary-dark">
-                    {key}
+          ) : detailEntries.length > 0 ? (
+            <dl className="grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-3 text-xs">
+              {detailEntries.map(([key, value]) => (
+                <div key={key} className="space-y-1">
+                  <dt className="text-text-muted-light dark:text-text-muted-dark">
+                    {formatDetailLabel(key)}
                   </dt>
-                  <dd className="font-medium text-text-primary-light dark:text-text-primary-dark break-words mt-0.5">
+                  <dd className="text-text-primary-light dark:text-text-primary-dark break-words">
                     {Array.isArray(value) ? (
-                      <div className="flex flex-wrap gap-1 mt-0.5">
+                      <div className="flex flex-wrap gap-1.5">
                         {value.map((item, idx) => (
                           <span
                             key={`${key}-${idx}`}
-                            className="inline-flex items-center px-2 py-0.5 rounded-md text-[11px] bg-brand-500/10 text-brand-600 dark:text-brand-500 font-medium"
+                            className="inline-flex items-center px-2 py-0.5 rounded-md text-xs bg-surface-muted-light dark:bg-surface-muted-dark text-text-secondary-light dark:text-text-secondary-dark"
                           >
                             {String(item)}
                           </span>
                         ))}
                       </div>
                     ) : (
-                      formatFrontmatterValue(value)
+                      formatDetailValue(value)
                     )}
                   </dd>
                 </div>
               ))}
             </dl>
           ) : (
-            <p className="text-xs text-text-secondary-light dark:text-text-secondary-dark italic">
-              Empty frontmatter block
+            <p className="text-xs text-text-muted-light dark:text-text-muted-dark">
+              No details added yet
             </p>
           )}
         </div>
       )}
 
       {parsed.bodyContent.trim() ? (
-        <article className="prose prose-slate dark:prose-invert max-w-none prose-headings:tracking-tight prose-a:text-brand-500 hover:prose-a:text-brand-600 prose-pre:bg-surface-dark prose-pre:text-text-primary-dark prose-pre:rounded-xl prose-code:before:content-none prose-code:after:content-none">
+        <article className="prose prose-stone dark:prose-invert prose-editorial max-w-none prose-p:leading-relaxed prose-a:text-brand-500 dark:prose-a:text-accent-soft hover:prose-a:underline prose-blockquote:border-l-brand-500/60 dark:prose-blockquote:border-l-accent-soft/60 prose-blockquote:not-italic prose-pre:bg-canvas-dark prose-pre:text-text-primary-dark prose-pre:rounded-xl prose-code:before:content-none prose-code:after:content-none">
           <ReactMarkdown
             remarkPlugins={[remarkGfm, remarkMath]}
             rehypePlugins={[rehypeKatex]}
@@ -100,7 +97,7 @@ export const MarkdownPreview: React.FC<MarkdownPreviewProps> = ({ rawContent, th
                 if (isInline) {
                   return (
                     <code
-                      className="rounded-md bg-surface-muted-light dark:bg-surface-muted-dark px-1.5 py-0.5 text-[0.85em] font-mono text-brand-600 dark:text-brand-500"
+                      className="rounded-md bg-surface-muted-light dark:bg-surface-muted-dark px-1.5 py-0.5 text-[0.875em] font-mono text-text-primary-light dark:text-text-primary-dark"
                       {...props}
                     >
                       {children}
@@ -120,8 +117,8 @@ export const MarkdownPreview: React.FC<MarkdownPreviewProps> = ({ rawContent, th
           </ReactMarkdown>
         </article>
       ) : (
-        <p className="text-sm italic text-text-secondary-light dark:text-text-secondary-dark">
-          No content to preview yet. Start typing Markdown on the left...
+        <p className="text-sm text-text-muted-light dark:text-text-muted-dark">
+          Your formatted note will appear here as you write.
         </p>
       )}
     </div>

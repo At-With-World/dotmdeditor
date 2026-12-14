@@ -74,7 +74,8 @@ export function parseFrontmatter(rawContent: string): ParsedMarkdown {
       frontmatterError: null,
     };
   } catch (err: unknown) {
-    const message = err instanceof Error ? err.message : 'Invalid YAML frontmatter';
+    const message =
+      err instanceof Error ? err.message : 'Check the formatting of your note details.';
     return {
       frontmatter: {},
       bodyContent,
@@ -97,9 +98,61 @@ export function serializeMarkdown(
 }
 
 export function countWords(text: string): number {
-  const trimmed = text.trim();
+  const parsed = parseFrontmatter(text);
+  const trimmed = parsed.bodyContent.trim();
   if (!trimmed) return 0;
   return trimmed.split(/\s+/).length;
+}
+
+export function estimateReadingMinutes(wordCount: number): number {
+  if (wordCount === 0) return 0;
+  return Math.max(1, Math.ceil(wordCount / 200));
+}
+
+export function extractPlainExcerpt(rawContent: string, maxLength = 140): string {
+  const { bodyContent } = parseFrontmatter(rawContent);
+  const cleaned = bodyContent
+    .replace(/```[\s\S]*?```/g, ' ')
+    .replace(/`([^`]+)`/g, '$1')
+    .replace(/!\[([^\]]*)\]\([^)]+\)/g, '$1')
+    .replace(/\[([^\]]+)\]\([^)]+\)/g, '$1')
+    .replace(/^#{1,6}\s+/gm, '')
+    .replace(/^\s*[-*+]\s+\[[ xX]\]\s+/gm, '')
+    .replace(/^\s*[-*+]\s+/gm, '')
+    .replace(/^\s*>\s+/gm, '')
+    .replace(/(\*\*|__|\*|_)(.*?)\1/g, '$2')
+    .replace(/\s+/g, ' ')
+    .trim();
+
+  if (!cleaned) return '';
+  if (cleaned.length <= maxLength) return cleaned;
+  return `${cleaned.slice(0, maxLength).trimEnd()}...`;
+}
+
+export function formatRelativeTime(isoDate: string): string {
+  const date = new Date(isoDate);
+  if (Number.isNaN(date.getTime())) return '';
+
+  const diffSeconds = Math.floor((Date.now() - date.getTime()) / 1000);
+  if (diffSeconds < 60) return 'Just now';
+
+  const diffMinutes = Math.floor(diffSeconds / 60);
+  if (diffMinutes < 60) return `${diffMinutes} min ago`;
+
+  const diffHours = Math.floor(diffMinutes / 60);
+  if (diffHours < 24) {
+    return diffHours === 1 ? '1 hour ago' : `${diffHours} hours ago`;
+  }
+
+  const diffDays = Math.floor(diffHours / 24);
+  if (diffDays === 1) return 'Yesterday';
+  if (diffDays < 7) return `${diffDays} days ago`;
+
+  return date.toLocaleDateString(undefined, {
+    month: 'short',
+    day: 'numeric',
+    year: date.getFullYear() !== new Date().getFullYear() ? 'numeric' : undefined,
+  });
 }
 
 export function sanitizeFilename(title: string): string {
@@ -109,17 +162,11 @@ export function sanitizeFilename(title: string): string {
     .replace(/\.md$/i, '')
     .replace(/[^a-z0-9-_]+/g, '-')
     .replace(/^-+|-+$/g, '');
-  return `${cleaned || 'untitled-document'}.md`;
+  return `${cleaned || 'untitled-note'}.md`;
 }
 
 export function downloadMarkdownFile(title: string, rawContent: string): void {
-  const parsed = parseFrontmatter(rawContent);
-  const contentToExport =
-    parsed.hasFrontmatter && !parsed.frontmatterError
-      ? rawContent
-      : rawContent;
-
-  const blob = new Blob([contentToExport], { type: 'text/markdown;charset=utf-8' });
+  const blob = new Blob([rawContent], { type: 'text/markdown;charset=utf-8' });
   const url = URL.createObjectURL(blob);
   const anchor = document.createElement('a');
   anchor.href = url;
@@ -133,50 +180,21 @@ export function downloadMarkdownFile(title: string, rawContent: string): void {
 export function createStarterMarkdown(title: string, authorName: string): string {
   const today = new Date().toISOString().slice(0, 10);
   return `---
-title: ${title}
 author: ${authorName}
 date: ${today}
-tags:
-  - markdown
-  - cloudflare-edge
 status: draft
 ---
 
 # ${title}
 
-Welcome to **dotmdeditor** — an edge-first Markdown editor powered by Cloudflare Workers, D1, and TanStack Start.
+Start writing here. Everything saves automatically as you type, and you can switch between writing and reading anytime using the bar above.
 
-## Supported Features
+## Ideas to try
 
-- [x] **YAML Frontmatter** metadata parsing & preview
-- [x] **GitHub Flavored Markdown** (tables, task lists, strikethrough)
-- [x] **Mermaid Diagrams** rendered live in the preview pane
-- [x] **LaTeX / KaTeX Math** for inline and block equations
-- [x] **Offline Auto-Save** with automatic Cloudflare D1 sync
+- [x] Give this note a title at the top
+- [ ] Use the toolbar above to add headings, lists, or quotes
+- [ ] Switch to Read view when you want to review your draft
 
-## Architecture Diagram (Mermaid)
-
-\`\`\`mermaid
-flowchart LR
-  User["Browser Editor"] --> CF["Cloudflare Workers Edge"]
-  CF --> Auth["Better Auth Session"]
-  CF --> D1[("Cloudflare D1 DB")]
-\`\`\`
-
-## Mathematical Formulas (KaTeX)
-
-Inline math like $E = mc^2$ and block equations:
-
-$$
-\\mathcal{L}(\\theta) = -\\frac{1}{N} \\sum_{i=1}^{N} \\left[ y_i \\log(\\hat{y}_i) + (1 - y_i) \\log(1 - \\hat{y}_i) \\right]
-$$
-
-## Quick Reference Table
-
-| Shortcut / Mode | Description |
-| :--- | :--- |
-| **Edit Mode** | Full-width distraction-free CodeMirror editor |
-| **Split Mode** | Side-by-side raw Markdown & live preview |
-| **Preview Mode** | Clean reading view with rendered diagrams |
+> Good writing starts with a quiet page.
 `;
 }

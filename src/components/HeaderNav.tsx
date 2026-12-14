@@ -1,17 +1,17 @@
 import React from 'react';
+import { Link } from '@tanstack/react-router';
 import {
-  CheckCircle2,
-  Cloud,
   Download,
-  FileCode,
+  Feather,
+  Globe,
   Loader2,
   LogOut,
-  Menu,
   Moon,
+  PanelLeft,
   PanelLeftClose,
   Save,
+  Share2,
   Sun,
-  WifiOff,
 } from 'lucide-react';
 import type { ThemeMode } from '../shared/types';
 
@@ -20,6 +20,7 @@ interface HeaderNavProps {
   readonly onTitleChange: (newTitle: string) => void;
   readonly isSynced: boolean;
   readonly isSaving: boolean;
+  readonly isShared: boolean;
   readonly isOnline: boolean;
   readonly isSidebarOpen: boolean;
   readonly showDocumentControls: boolean;
@@ -29,6 +30,7 @@ interface HeaderNavProps {
   readonly onToggleSidebar: () => void;
   readonly onManualSave: () => void;
   readonly onExportMarkdown: () => void;
+  readonly onOpenShare: () => void;
   readonly onLogout: () => void;
 }
 
@@ -37,6 +39,7 @@ export const HeaderNav: React.FC<HeaderNavProps> = ({
   onTitleChange,
   isSynced,
   isSaving,
+  isShared,
   isOnline,
   isSidebarOpen,
   showDocumentControls,
@@ -46,73 +49,84 @@ export const HeaderNav: React.FC<HeaderNavProps> = ({
   onToggleSidebar,
   onManualSave,
   onExportMarkdown,
+  onOpenShare,
   onLogout,
 }) => {
   return (
-    <header className="h-14 shrink-0 border-b border-border-light dark:border-border-dark bg-canvas-light dark:bg-canvas-dark px-3 sm:px-4 flex items-center justify-between gap-2 z-20">
-      <div className="flex items-center gap-2 sm:gap-3 min-w-0">
+    <header className="h-14 shrink-0 border-b border-border-light dark:border-border-dark bg-surface-light dark:bg-surface-dark px-3 sm:px-4 flex items-center justify-between gap-2 z-30">
+      <div className="flex items-center gap-2 min-w-0">
         <button
           type="button"
           onClick={onToggleSidebar}
-          className="p-2 rounded-lg hover:bg-surface-muted-light dark:hover:bg-surface-muted-dark text-text-secondary-light dark:text-text-secondary-dark transition-colors duration-150"
-          aria-label="Toggle Sidebar"
-          title={isSidebarOpen ? 'Hide Sidebar' : 'Show Sidebar'}
+          className="h-9 w-9 inline-flex items-center justify-center rounded-lg hover:bg-surface-muted-light dark:hover:bg-surface-muted-dark text-text-secondary-light dark:text-text-secondary-dark transition-colors duration-150 cursor-pointer shrink-0"
+          aria-label={isSidebarOpen ? 'Hide sidebar' : 'Show sidebar'}
+          title={isSidebarOpen ? 'Hide sidebar' : 'Show sidebar'}
         >
           {isSidebarOpen ? (
-            <PanelLeftClose className="w-5 h-5" />
+            <PanelLeftClose className="w-4 h-4" strokeWidth={1.5} />
           ) : (
-            <Menu className="w-5 h-5" />
+            <PanelLeft className="w-4 h-4" strokeWidth={1.5} />
           )}
         </button>
 
-        <div className="flex items-center gap-2 shrink-0">
-          <div className="bg-brand-500 p-1.5 rounded-lg text-white shadow-xs">
-            <FileCode className="w-4 h-4 sm:w-5 sm:h-5" />
-          </div>
-          <span className="font-bold text-text-primary-light dark:text-text-primary-dark tracking-tight hidden sm:inline">
+        <Link
+          to="/editor"
+          className="flex items-center gap-2 px-1.5 py-1 rounded-lg hover:bg-surface-muted-light dark:hover:bg-surface-muted-dark transition-colors duration-150 shrink-0"
+        >
+          <Feather
+            className="w-4 h-4 text-brand-500 dark:text-accent-soft"
+            strokeWidth={1.5}
+          />
+          <span className="font-medium text-sm text-text-primary-light dark:text-text-primary-dark hidden sm:inline">
             dotmdeditor
           </span>
-        </div>
+        </Link>
 
         {showDocumentControls && (
           <>
-            <div className="h-4 w-px bg-border-light dark:bg-border-dark hidden sm:block shrink-0" />
+            <span
+              aria-hidden="true"
+              className="text-border-light dark:text-border-dark select-none hidden sm:inline"
+            >
+              /
+            </span>
             <input
               type="text"
               value={title}
               onChange={(e) => onTitleChange(e.target.value)}
-              className="bg-transparent font-medium text-sm text-text-primary-light dark:text-text-primary-dark px-2 py-1 rounded-lg focus:outline-none focus:ring-2 focus:ring-brand-500/60 hover:bg-surface-light dark:hover:bg-surface-dark max-w-[160px] sm:max-w-xs truncate transition-colors"
-              placeholder="Untitled Document"
-              aria-label="Document Title"
+              className="h-8 bg-transparent font-medium text-sm text-text-primary-light dark:text-text-primary-dark px-2 rounded-lg focus:outline-none focus:bg-canvas-light dark:focus:bg-canvas-dark focus:ring-2 focus:ring-brand-500/40 hover:bg-surface-muted-light/70 dark:hover:bg-surface-muted-dark/70 max-w-[180px] sm:max-w-xs truncate transition-colors duration-150"
+              placeholder="Untitled note"
+              aria-label="Note title"
             />
           </>
         )}
       </div>
 
-      <div className="flex items-center gap-2 sm:gap-3 shrink-0">
+      <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
         {showDocumentControls && (
           <>
-            <div className="hidden md:flex items-center gap-1.5 text-xs text-text-secondary-light dark:text-text-secondary-dark bg-surface-muted-light dark:bg-surface-dark border border-border-light dark:border-border-dark px-2.5 py-1 rounded-md">
+            <div
+              aria-live="polite"
+              className="hidden md:flex items-center gap-2 px-2 text-xs text-text-muted-light dark:text-text-muted-dark"
+            >
               {!isOnline ? (
                 <>
-                  <WifiOff className="w-3.5 h-3.5 text-warning" />
-                  <span className="text-amber-600 dark:text-amber-400 font-medium">
-                    Offline Draft
-                  </span>
+                  <span className="w-2 h-2 rounded-full bg-warning" />
+                  <span>Offline</span>
                 </>
               ) : isSaving ? (
                 <>
-                  <Loader2 className="w-3.5 h-3.5 text-brand-500 animate-spin" />
-                  <span>Syncing...</span>
+                  <Loader2 className="w-3.5 h-3.5 animate-spin" strokeWidth={1.5} />
+                  <span>Saving</span>
                 </>
               ) : isSynced ? (
                 <>
-                  <CheckCircle2 className="w-3.5 h-3.5 text-success" />
-                  <span>Cloud Synced</span>
+                  <span className="w-2 h-2 rounded-full bg-success" />
+                  <span>Saved</span>
                 </>
               ) : (
                 <>
-                  <Cloud className="w-3.5 h-3.5 text-warning" />
+                  <span className="w-2 h-2 rounded-full bg-brand-500 dark:bg-accent-soft" />
                   <span>Unsaved</span>
                 </>
               )}
@@ -122,21 +136,44 @@ export const HeaderNav: React.FC<HeaderNavProps> = ({
               type="button"
               onClick={onManualSave}
               disabled={!isOnline || isSaving}
-              className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium bg-brand-500 hover:bg-brand-600 text-white transition-colors disabled:opacity-50 disabled:pointer-events-none cursor-pointer"
-              title="Save to Cloudflare D1"
+              className={`h-8 inline-flex items-center gap-1.5 px-3 rounded-lg text-xs font-medium transition-[background-color,color,opacity,transform] duration-150 active:scale-[0.98] disabled:opacity-45 disabled:pointer-events-none cursor-pointer ${
+                !isSynced
+                  ? 'bg-text-primary-light dark:bg-text-primary-dark text-canvas-light dark:text-canvas-dark hover:opacity-90'
+                  : 'border border-border-light dark:border-border-dark bg-surface-light dark:bg-surface-dark text-text-primary-light dark:text-text-primary-dark hover:bg-surface-muted-light dark:hover:bg-surface-muted-dark'
+              }`}
+              title="Save note"
             >
-              <Save className="w-3.5 h-3.5" />
+              <Save className="w-3.5 h-3.5" strokeWidth={1.5} />
               <span className="hidden sm:inline">Save</span>
             </button>
 
             <button
               type="button"
-              onClick={onExportMarkdown}
-              className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium border border-border-light dark:border-border-dark bg-surface-light dark:bg-surface-dark hover:bg-surface-muted-light dark:hover:bg-surface-muted-dark text-text-primary-light dark:text-text-primary-dark transition-colors cursor-pointer"
-              title="Export .md file"
+              onClick={onOpenShare}
+              disabled={!isOnline}
+              className={`h-8 inline-flex items-center gap-1.5 px-2.5 sm:px-3 rounded-lg text-xs font-medium border transition-colors duration-150 cursor-pointer disabled:opacity-45 disabled:pointer-events-none ${
+                isShared
+                  ? 'border-success/40 bg-emerald-500/10 text-success hover:bg-emerald-500/15'
+                  : 'border-border-light dark:border-border-dark bg-surface-light dark:bg-surface-dark hover:bg-surface-muted-light dark:hover:bg-surface-muted-dark text-text-primary-light dark:text-text-primary-dark'
+              }`}
+              title={isShared ? 'Manage share link' : 'Share note'}
             >
-              <Download className="w-3.5 h-3.5" />
-              <span className="hidden lg:inline">Export .md</span>
+              {isShared ? (
+                <Globe className="w-3.5 h-3.5" strokeWidth={1.5} />
+              ) : (
+                <Share2 className="w-3.5 h-3.5" strokeWidth={1.5} />
+              )}
+              <span className="hidden lg:inline">{isShared ? 'Shared' : 'Share'}</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={onExportMarkdown}
+              className="h-8 inline-flex items-center gap-1.5 px-2.5 sm:px-3 rounded-lg text-xs font-medium border border-border-light dark:border-border-dark bg-surface-light dark:bg-surface-dark hover:bg-surface-muted-light dark:hover:bg-surface-muted-dark text-text-primary-light dark:text-text-primary-dark transition-colors duration-150 cursor-pointer"
+              title="Download note"
+            >
+              <Download className="w-3.5 h-3.5" strokeWidth={1.5} />
+              <span className="hidden lg:inline">Download</span>
             </button>
           </>
         )}
@@ -144,28 +181,32 @@ export const HeaderNav: React.FC<HeaderNavProps> = ({
         <button
           type="button"
           onClick={onToggleTheme}
-          className="p-2 rounded-lg hover:bg-surface-muted-light dark:hover:bg-surface-muted-dark text-text-secondary-light dark:text-text-secondary-dark transition-colors cursor-pointer"
-          aria-label="Toggle Color Theme"
-          title={theme === 'dark' ? 'Switch to Light Mode' : 'Switch to Dark Mode'}
+          className="h-8 w-8 inline-flex items-center justify-center rounded-lg hover:bg-surface-muted-light dark:hover:bg-surface-muted-dark text-text-secondary-light dark:text-text-secondary-dark transition-colors duration-150 cursor-pointer"
+          aria-label={theme === 'dark' ? 'Switch to light theme' : 'Switch to dark theme'}
+          title={theme === 'dark' ? 'Light theme' : 'Dark theme'}
         >
-          {theme === 'dark' ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
+          {theme === 'dark' ? (
+            <Sun className="w-4 h-4" strokeWidth={1.5} />
+          ) : (
+            <Moon className="w-4 h-4" strokeWidth={1.5} />
+          )}
         </button>
 
         <div className="flex items-center gap-2 border-l pl-2 sm:pl-3 border-border-light dark:border-border-dark">
-          <div className="w-7 h-7 rounded-full bg-brand-500/15 text-brand-600 dark:text-brand-500 flex items-center justify-center text-xs font-bold uppercase shrink-0">
-            {userName.slice(0, 1) || 'U'}
+          <div className="w-7 h-7 rounded-full bg-surface-muted-light dark:bg-surface-muted-dark text-text-primary-light dark:text-text-primary-dark flex items-center justify-center text-xs font-medium shrink-0">
+            {userName.slice(0, 1).toUpperCase() || 'U'}
           </div>
-          <span className="text-sm font-medium text-text-primary-light dark:text-text-primary-dark hidden md:inline max-w-[120px] truncate">
+          <span className="text-xs font-medium text-text-secondary-light dark:text-text-secondary-dark hidden md:inline max-w-[120px] truncate">
             {userName}
           </span>
           <button
             type="button"
             onClick={onLogout}
-            className="p-2 rounded-lg hover:bg-red-50 dark:hover:bg-red-950/30 text-text-secondary-light dark:text-text-secondary-dark hover:text-error transition-colors cursor-pointer"
-            title="Logout"
-            aria-label="Logout"
+            className="h-8 w-8 inline-flex items-center justify-center rounded-lg hover:bg-red-50 dark:hover:bg-red-950/30 text-text-secondary-light dark:text-text-secondary-dark hover:text-error transition-colors duration-150 cursor-pointer"
+            title="Sign out"
+            aria-label="Sign out"
           >
-            <LogOut className="w-4 h-4" />
+            <LogOut className="w-4 h-4" strokeWidth={1.5} />
           </button>
         </div>
       </div>

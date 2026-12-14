@@ -23,8 +23,8 @@ export const MermaidDiagram: React.FC<MermaidDiagramProps> = ({ chart, theme }) 
         mermaid.initialize({
           startOnLoad: false,
           securityLevel: 'strict',
-          theme: theme === 'dark' ? 'dark' : 'default',
-          fontFamily: 'Inter, system-ui, sans-serif',
+          theme: theme === 'dark' ? 'dark' : 'neutral',
+          fontFamily: 'Instrument Sans, system-ui, sans-serif',
         });
 
         const { svg: renderedSvg } = await mermaid.render(
@@ -38,7 +38,7 @@ export const MermaidDiagram: React.FC<MermaidDiagramProps> = ({ chart, theme }) 
         }
       } catch (err: unknown) {
         if (!cancelled) {
-          setError(err instanceof Error ? err.message : 'Failed to render Mermaid diagram');
+          setError(err instanceof Error ? err.message : 'Check the diagram text and try again.');
           setSvg('');
         }
       }
@@ -58,27 +58,29 @@ export const MermaidDiagram: React.FC<MermaidDiagramProps> = ({ chart, theme }) 
 
   if (error) {
     return (
-      <div className="my-4 rounded-xl border border-error/40 bg-red-50/70 dark:bg-red-950/30 p-4 text-xs text-red-700 dark:text-red-300">
-        <div className="flex items-center gap-2 font-semibold mb-1">
-          <AlertCircle className="w-4 h-4 shrink-0" />
-          <span>Mermaid Diagram Syntax Error</span>
+      <div className="my-6 rounded-xl border border-error/30 bg-canvas-light dark:bg-canvas-dark p-4 text-xs text-text-secondary-light dark:text-text-secondary-dark">
+        <div className="flex items-center gap-2 font-medium text-error mb-1.5">
+          <AlertCircle className="w-4 h-4 shrink-0" strokeWidth={1.5} />
+          <span>Could not draw this diagram</span>
         </div>
-        <pre className="whitespace-pre-wrap font-mono text-[11px] opacity-90">{error}</pre>
+        <pre className="whitespace-pre-wrap font-mono text-xs text-text-muted-light dark:text-text-muted-dark">
+          {error}
+        </pre>
       </div>
     );
   }
 
   if (!svg) {
     return (
-      <div className="my-4 h-32 rounded-xl bg-surface-muted-light dark:bg-surface-muted-dark animate-pulse flex items-center justify-center text-xs text-text-secondary-light dark:text-text-secondary-dark">
-        Rendering Mermaid diagram...
+      <div className="my-6 h-28 rounded-xl border border-border-light dark:border-border-dark bg-canvas-light dark:bg-canvas-dark flex items-center justify-center text-xs text-text-muted-light dark:text-text-muted-dark">
+        Drawing diagram
       </div>
     );
   }
 
   return (
     <div
-      className="my-4 rounded-xl border border-border-light dark:border-border-dark bg-canvas-light dark:bg-surface-dark p-4 overflow-x-auto flex justify-center"
+      className="my-6 rounded-xl border border-border-light dark:border-border-dark bg-canvas-light dark:bg-canvas-dark p-5 overflow-x-auto flex justify-center"
       dangerouslySetInnerHTML={{ __html: svg }}
     />
   );
