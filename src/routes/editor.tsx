@@ -14,10 +14,18 @@ import {
   deleteDocumentFn,
   getDocumentsFn,
   getSessionFn,
+  moveDocumentFn,
   renameDocumentFn,
 } from '../server/document.functions';
+import {
+  createFolderFn,
+  deleteFolderFn,
+  getFoldersFn,
+  moveFolderFn,
+  renameFolderFn,
+} from '../server/folder.functions';
 import { getSharedDocumentIdsFn } from '../server/share.functions';
-import type { MarkdownDocumentEntity } from '../shared/db/schema';
+import type { FolderEntity, MarkdownDocumentEntity } from '../shared/db/schema';
 import { signOut } from '../lib/auth-client';
 import { createStarterMarkdown } from '../lib/markdown';
 import { useTheme } from '../lib/use-theme';
@@ -39,11 +47,12 @@ export const Route = createFileRoute('/editor')({
     return { user };
   },
   loader: async () => {
-    const [documents, sharedDocIds] = await Promise.all([
+    const [documents, folders, sharedDocIds] = await Promise.all([
       getDocumentsFn(),
+      getFoldersFn(),
       getSharedDocumentIdsFn(),
     ]);
-    return { documents, sharedDocIds };
+    return { documents, folders, sharedDocIds };
   },
   pendingComponent: EditorSkeleton,
   errorComponent: EditorErrorBoundary,
@@ -52,14 +61,18 @@ export const Route = createFileRoute('/editor')({
 
 function EditorLayout() {
   const { user } = Route.useRouteContext();
-  const { documents: initialDocuments, sharedDocIds: initialSharedDocIds } =
-    Route.useLoaderData();
+  const {
+    documents: initialDocuments,
+    folders: initialFolders,
+    sharedDocIds: initialSharedDocIds,
+  } = Route.useLoaderData();
   const navigate = useNavigate();
   const params = useParams({ strict: false });
   const activeDocId = typeof params.docId === 'string' ? params.docId : null;
 
   const { theme, toggleTheme } = useTheme();
   const [documents, setDocuments] = useState<MarkdownDocumentEntity[]>(initialDocuments);
+  const [folders, setFolders] = useState<FolderEntity[]>(initialFolders);
   const [sharedDocIds, setSharedDocIds] = useState<Set<string>>(
     () => new Set(initialSharedDocIds),
   );
@@ -79,6 +92,10 @@ function EditorLayout() {
   useEffect(() => {
     setDocuments(initialDocuments);
   }, [initialDocuments]);
+
+  useEffect(() => {
+    setFolders(initialFolders);
+  }, [initialFolders]);
 
   useEffect(() => {
     setSharedDocIds(new Set(initialSharedDocIds));
@@ -133,34 +150,186 @@ function EditorLayout() {
     setToasts((prev) => prev.filter((item) => item.id !== id));
   }, []);
 
-  const createNewDocument = useCallback(async () => {
-    if (!isOnline) {
-      pushToast('error', 'You are offline. Reconnect to create a new note.');
-      return;
-    }
-    setIsCreating(true);
-    try {
-      const nextIndex = documents.length + 1;
-      const defaultTitle =
-        documents.length === 0 ? 'Welcome note' : `Untitled note ${nextIndex}`;
-      const starter = createStarterMarkdown(defaultTitle, user.name);
-      const created = await createDocumentFn({
-        data: {
-          title: defaultTitle,
-          rawContent: starter,
-        },
-      });
-      setDocuments((prev) => [created, ...prev]);
-      await navigate({ to: '/editor/$docId', params: { docId: created.id } });
-    } catch (err: unknown) {
-      pushToast(
-        'error',
-        err instanceof Error ? err.message : 'Could not create the note.',
-      );
-    } finally {
-      setIsCreating(false);
-    }
-  }, [documents.length, isOnline, navigate, pushToast, user.name]);
+  const createNewDocument = useCallback(
+    async (folderId: string | null = null) => {
+      if (!isOnline) {
+        pushToast('error', 'You are offline. Reconnect to create a new note.');
+        return;
+      }
+      setIsCreating(true);
+      try {
+        const nextIndex = documents.length + 1;
+        const defaultTitle =
+          documents.length === 0 ? 'Welcome note' : `Untitled note ${nextIndex}`;
+        const starter = createStarterMarkdown(defaultTitle, user.name);
+        const created = await createDocumentFn({
+          data: {
+            folderId,
+            title: defaultTitle,
+            rawContent: starter,
+          },
+        });
+        setDocuments((prev) => [created, ...prev]);
+        await navigate({ to: '/editor/$docId', params: { docId: created.id } });
+      } catch (err: unknown) {
+        pushToast(
+          'error',
+          err instanceof Error ? err.message : 'Could not create the note.',
+        );
+      } finally {
+        setIsCreating(false);
+      }
+    },
+    [documents.length, isOnline, navigate, pushToast, user.name],
+  );
+
+  const handleMoveDocument = useCallback(
+    async (docId: string, folderId: string | null) => {
+      if (!isOnline) {
+        pushToast('error', 'You are offline. Reconnect to move notes.');
+        return;
+      }
+      try {
+        const res = await moveDocumentFn({ data: { id: docId, folderId } });
+        setDocuments((prev) =>
+          prev.map((doc) =>
+            doc.id === docId
+              ? { ...doc, folderId, updatedAt: res.updatedAt }
+              : doc,
+          ),
+        );
+        const targetName = folderId
+          ? folders.find((f) => f.id === folderId)?.name ?? 'folder'
+          : 'Root';
+        pushToast('success', `Moved note to "${targetName}"`);
+      } catch (err: unknown) {
+        pushToast(
+          'error',
+          err instanceof Error ? err.message : 'Could not move the note.',
+        );
+      }
+    },
+    [folders, isOnline, pushToast],
+  );
+
+  const createNewFolder = useCallback(
+    async (name: string, parentId: string | null = null): Promise<FolderEntity | null> => {
+      if (!isOnline) {
+        pushToast('error', 'You are offline. Reconnect to create a folder.');
+        return null;
+      }
+      try {
+        const created = await createFolderFn({
+          data: { name, parentId },
+        });
+        setFolders((prev) =>
+          [...prev, created].sort((a, b) =>
+            a.name.localeCompare(b.name, undefined, { sensitivity: 'base' }),
+          ),
+        );
+        pushToast('success', `Folder "${created.name}" created`);
+        return created;
+      } catch (err: unknown) {
+        pushToast(
+          'error',
+          err instanceof Error ? err.message : 'Could not create the folder.',
+        );
+        return null;
+      }
+    },
+    [isOnline, pushToast],
+  );
+
+  const handleRenameFolder = useCallback(
+    async (folderId: string, newName: string) => {
+      if (!isOnline) {
+        pushToast('error', 'You are offline. Reconnect to rename folders.');
+        return;
+      }
+      try {
+        const res = await renameFolderFn({ data: { id: folderId, name: newName } });
+        setFolders((prev) =>
+          prev
+            .map((f) =>
+              f.id === folderId
+                ? { ...f, name: newName, updatedAt: res.updatedAt }
+                : f,
+            )
+            .sort((a, b) =>
+              a.name.localeCompare(b.name, undefined, { sensitivity: 'base' }),
+            ),
+        );
+        pushToast('success', `Renamed folder to "${newName}"`);
+      } catch (err: unknown) {
+        pushToast(
+          'error',
+          err instanceof Error ? err.message : 'Could not rename the folder.',
+        );
+      }
+    },
+    [isOnline, pushToast],
+  );
+
+  const handleMoveFolder = useCallback(
+    async (folderId: string, parentId: string | null) => {
+      if (!isOnline) {
+        pushToast('error', 'You are offline. Reconnect to move folders.');
+        return;
+      }
+      try {
+        const res = await moveFolderFn({ data: { id: folderId, parentId } });
+        setFolders((prev) =>
+          prev.map((f) =>
+            f.id === folderId
+              ? { ...f, parentId, updatedAt: res.updatedAt }
+              : f,
+          ),
+        );
+        const targetName = parentId
+          ? folders.find((f) => f.id === parentId)?.name ?? 'folder'
+          : 'Root';
+        pushToast('success', `Moved folder to "${targetName}"`);
+      } catch (err: unknown) {
+        pushToast(
+          'error',
+          err instanceof Error ? err.message : 'Could not move the folder.',
+        );
+      }
+    },
+    [folders, isOnline, pushToast],
+  );
+
+  const handleDeleteFolder = useCallback(
+    async (folderId: string) => {
+      if (!isOnline) {
+        pushToast('error', 'You are offline. Reconnect to delete folders.');
+        return;
+      }
+      try {
+        const res = await deleteFolderFn({ data: { id: folderId } });
+        const fallbackParent = res.movedToParentId ?? null;
+        setFolders((prev) =>
+          prev
+            .filter((f) => f.id !== folderId)
+            .map((f) =>
+              f.parentId === folderId ? { ...f, parentId: fallbackParent } : f,
+            ),
+        );
+        setDocuments((prev) =>
+          prev.map((doc) =>
+            doc.folderId === folderId ? { ...doc, folderId: fallbackParent } : doc,
+          ),
+        );
+        pushToast('success', 'Folder deleted');
+      } catch (err: unknown) {
+        pushToast(
+          'error',
+          err instanceof Error ? err.message : 'Could not delete the folder.',
+        );
+      }
+    },
+    [isOnline, pushToast],
+  );
 
   const handleRenameDocument = useCallback(
     async (docId: string, newTitle: string) => {
@@ -235,9 +404,17 @@ function EditorLayout() {
     setShareModalTarget({ docId, docTitle });
   }, []);
 
+  const closeShareModal = useCallback(() => {
+    setShareModalTarget(null);
+  }, []);
+
   const handleShareStateChange = useCallback(
     (docId: string, isShared: boolean) => {
       setSharedDocIds((prev) => {
+        const alreadyShared = prev.has(docId);
+        if (alreadyShared === isShared) {
+          return prev;
+        }
         const next = new Set(prev);
         if (isShared) {
           next.add(docId);
@@ -261,12 +438,14 @@ function EditorLayout() {
   const contextValue = useMemo(
     () => ({
       user,
+      folders,
       documents,
       sharedDocIds,
       theme,
       isOnline,
       isCreating,
       createNewDocument,
+      createNewFolder,
       openShareModal,
       syncDocumentInList,
       setActiveControls,
@@ -274,12 +453,14 @@ function EditorLayout() {
     }),
     [
       user,
+      folders,
       documents,
       sharedDocIds,
       theme,
       isOnline,
       isCreating,
       createNewDocument,
+      createNewFolder,
       openShareModal,
       syncDocumentInList,
       pushToast,
@@ -323,6 +504,7 @@ function EditorLayout() {
         <div className="relative flex-1 flex min-h-0 overflow-hidden">
           <DocSidebar
             isOpen={isSidebarOpen}
+            folders={folders}
             documents={documents}
             sharedDocIds={sharedDocIds}
             activeDocId={activeDocId}
@@ -333,9 +515,14 @@ function EditorLayout() {
             onSelectDocument={(id) => {
               void navigate({ to: '/editor/$docId', params: { docId: id } });
             }}
-            onCreateDocument={() => void createNewDocument()}
+            onCreateDocument={(folderId) => void createNewDocument(folderId ?? null)}
             onRenameDocument={handleRenameDocument}
             onDeleteDocument={handleDeleteDocument}
+            onMoveDocument={handleMoveDocument}
+            onCreateFolder={createNewFolder}
+            onRenameFolder={handleRenameFolder}
+            onDeleteFolder={handleDeleteFolder}
+            onMoveFolder={handleMoveFolder}
           />
 
           <main className="flex-1 flex flex-col min-w-0 min-h-0 overflow-hidden">
@@ -351,7 +538,7 @@ function EditorLayout() {
             documentId={shareModalTarget.docId}
             documentTitle={shareModalTarget.docTitle}
             isOnline={isOnline}
-            onClose={() => setShareModalTarget(null)}
+            onClose={closeShareModal}
             onShareStateChange={handleShareStateChange}
             onToast={pushToast}
           />

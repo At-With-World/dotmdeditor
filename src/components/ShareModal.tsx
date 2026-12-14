@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   Check,
   Clock,
@@ -62,31 +62,40 @@ export const ShareModal: React.FC<ShareModalProps> = ({
 }) => {
   const [shareInfo, setShareInfo] = useState<DocumentShareInfo | null>(null);
   const [isLoading, setIsLoading] = useState(false);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [reloadNonce, setReloadNonce] = useState(0);
   const [isMutating, setIsMutating] = useState(false);
   const [expiry, setExpiry] = useState<ShareExpiryOption>('never');
   const [copied, setCopied] = useState(false);
   const [confirmRotate, setConfirmRotate] = useState(false);
 
+  const onShareStateChangeRef = useRef(onShareStateChange);
+  const onToastRef = useRef(onToast);
+  onShareStateChangeRef.current = onShareStateChange;
+  onToastRef.current = onToast;
+
+  // Fetch share status only when the modal opens or documentId changes
   useEffect(() => {
     if (!isOpen) return;
     let cancelled = false;
 
     async function loadShare() {
       setIsLoading(true);
+      setLoadError(null);
       setConfirmRotate(false);
       setCopied(false);
       try {
         const info = await getDocumentShareFn({ data: { documentId } });
         if (!cancelled) {
           setShareInfo(info);
-          onShareStateChange(documentId, info !== null && info.isActive);
+          onShareStateChangeRef.current(documentId, info !== null && info.isActive);
         }
       } catch (err: unknown) {
         if (!cancelled) {
-          onToast(
-            'error',
-            err instanceof Error ? err.message : 'Failed to load sharing settings.',
-          );
+          const message =
+            err instanceof Error ? err.message : 'Failed to load sharing settings.';
+          setLoadError(message);
+          onToastRef.current('error', message);
         }
       } finally {
         if (!cancelled) {
@@ -97,6 +106,14 @@ export const ShareModal: React.FC<ShareModalProps> = ({
 
     void loadShare();
 
+    return () => {
+      cancelled = true;
+    };
+  }, [documentId, isOpen, reloadNonce]);
+
+  // Escape key handler in its own effect so callback identity never re-triggers fetch
+  useEffect(() => {
+    if (!isOpen) return;
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         onClose();
@@ -104,10 +121,9 @@ export const ShareModal: React.FC<ShareModalProps> = ({
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => {
-      cancelled = true;
       window.removeEventListener('keydown', handleKeyDown);
     };
-  }, [documentId, isOpen, onClose, onShareStateChange, onToast]);
+  }, [isOpen, onClose]);
 
   if (!isOpen) {
     return null;
@@ -258,6 +274,17 @@ export const ShareModal: React.FC<ShareModalProps> = ({
             <div className="py-8 flex flex-col items-center justify-center gap-2 text-xs text-text-secondary-light dark:text-text-secondary-dark">
               <Loader2 className="w-5 h-5 animate-spin text-brand-500" />
               <span>Loading sharing settings...</span>
+            </div>
+          ) : loadError ? (
+            <div className="py-6 text-center space-y-3">
+              <p className="text-xs text-error">{loadError}</p>
+              <button
+                type="button"
+                onClick={() => setReloadNonce((n) => n + 1)}
+                className="inline-flex items-center justify-center px-3.5 py-1.5 rounded-lg text-xs font-medium bg-brand-500 hover:bg-brand-600 text-white transition-colors cursor-pointer"
+              >
+                Try again
+              </button>
             </div>
           ) : (
             <>

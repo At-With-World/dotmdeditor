@@ -16,14 +16,14 @@ export interface ActiveDocumentControls {
 
 export interface EditorLayoutContextValue {
   readonly user: UserSession;
-  readonly folders?: readonly FolderEntity[];
+  readonly folders: readonly FolderEntity[];
   readonly documents: readonly MarkdownDocumentEntity[];
   readonly sharedDocIds: ReadonlySet<string>;
   readonly theme: ThemeMode;
   readonly isOnline: boolean;
   readonly isCreating: boolean;
   readonly createNewDocument: (folderId?: string | null) => Promise<void>;
-  readonly createNewFolder?: (
+  readonly createNewFolder: (
     name: string,
     parentId?: string | null,
   ) => Promise<FolderEntity | null>;
