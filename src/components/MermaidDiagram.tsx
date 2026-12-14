@@ -1,6 +1,10 @@
-import React, { useEffect, useId, useState } from 'react';
+import React, { useEffect, useId, useReducer } from 'react';
 import { AlertCircle } from 'lucide-react';
-import type { ThemeMode } from '../shared/types';
+import type { ThemeMode } from '../domain/entities/ui';
+import {
+  INITIAL_MERMAID_RENDER_STATE,
+  mermaidRenderReducer,
+} from '../domain/state-machines/mermaid-render.machine';
 
 interface MermaidDiagramProps {
   readonly chart: string;
@@ -9,13 +13,19 @@ interface MermaidDiagramProps {
 
 export const MermaidDiagram: React.FC<MermaidDiagramProps> = ({ chart, theme }) => {
   const uniqueId = useId().replace(/:/g, '');
-  const [svg, setSvg] = useState<string>('');
-  const [error, setError] = useState<string | null>(null);
+  const [state, dispatch] = useReducer(mermaidRenderReducer, INITIAL_MERMAID_RENDER_STATE);
 
   useEffect(() => {
     let cancelled = false;
+    const trimmed = chart.trim();
+
+    if (!trimmed) {
+      dispatch({ type: 'RESET_EMPTY' });
+      return;
+    }
 
     async function renderChart() {
+      dispatch({ type: 'RENDER_START' });
       try {
         const mermaidModule = await import('mermaid');
         const mermaid = mermaidModule.default;
@@ -27,36 +37,37 @@ export const MermaidDiagram: React.FC<MermaidDiagramProps> = ({ chart, theme }) 
           fontFamily: 'Instrument Sans, system-ui, sans-serif',
         });
 
-        const { svg: renderedSvg } = await mermaid.render(
+        const { svg } = await mermaid.render(
           `mermaid-${uniqueId}-${Date.now()}`,
-          chart.trim(),
+          trimmed,
         );
 
         if (!cancelled) {
-          setSvg(renderedSvg);
-          setError(null);
+          dispatch({ type: 'RENDER_SUCCESS', svg });
         }
       } catch (err: unknown) {
         if (!cancelled) {
-          setError(err instanceof Error ? err.message : 'Check the diagram text and try again.');
-          setSvg('');
+          dispatch({
+            type: 'RENDER_FAILURE',
+            message:
+              err instanceof Error ? err.message : 'Check the diagram text and try again.',
+          });
         }
       }
     }
 
-    if (chart.trim()) {
-      void renderChart();
-    } else {
-      setSvg('');
-      setError(null);
-    }
+    void renderChart();
 
     return () => {
       cancelled = true;
     };
   }, [chart, theme, uniqueId]);
 
-  if (error) {
+  if (state.status === 'empty') {
+    return null;
+  }
+
+  if (state.status === 'error') {
     return (
       <div className="my-6 rounded-xl border border-error/30 bg-canvas-light dark:bg-canvas-dark p-4 text-xs text-text-secondary-light dark:text-text-secondary-dark">
         <div className="flex items-center gap-2 font-medium text-error mb-1.5">
@@ -64,13 +75,13 @@ export const MermaidDiagram: React.FC<MermaidDiagramProps> = ({ chart, theme }) 
           <span>Could not draw this diagram</span>
         </div>
         <pre className="whitespace-pre-wrap font-mono text-xs text-text-muted-light dark:text-text-muted-dark">
-          {error}
+          {state.message}
         </pre>
       </div>
     );
   }
 
-  if (!svg) {
+  if (state.status === 'rendering') {
     return (
       <div className="my-6 h-28 rounded-xl border border-border-light dark:border-border-dark bg-canvas-light dark:bg-canvas-dark flex items-center justify-center text-xs text-text-muted-light dark:text-text-muted-dark">
         Drawing diagram
@@ -81,7 +92,7 @@ export const MermaidDiagram: React.FC<MermaidDiagramProps> = ({ chart, theme }) 
   return (
     <div
       className="my-6 rounded-xl border border-border-light dark:border-border-dark bg-canvas-light dark:bg-canvas-dark p-5 overflow-x-auto flex justify-center"
-      dangerouslySetInnerHTML={{ __html: svg }}
+      dangerouslySetInnerHTML={{ __html: state.svg }}
     />
   );
 };

@@ -1,7 +1,7 @@
 import React from 'react';
 import { WifiOff } from 'lucide-react';
-import { estimateReadingMinutes } from '../lib/markdown';
-import type { ViewMode } from '../shared/types';
+import { estimateReadingMinutes } from '../domain/services/markdown';
+import type { ViewMode } from '../domain/entities/ui';
 
 interface StatusBarProps {
   readonly line: number;

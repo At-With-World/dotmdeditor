@@ -1,11 +1,8 @@
 import React from 'react';
 import { AlertCircle, CheckCircle2, X } from 'lucide-react';
+import type { ToastMessage } from '../domain/entities/ui';
 
-export interface ToastMessage {
-  readonly id: string;
-  readonly type: 'success' | 'error';
-  readonly message: string;
-}
+export type { ToastMessage };
 
 interface ToastContainerProps {
   readonly toasts: readonly ToastMessage[];

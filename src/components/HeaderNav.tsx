@@ -13,7 +13,7 @@ import {
   Share2,
   Sun,
 } from 'lucide-react';
-import type { ThemeMode } from '../shared/types';
+import type { ThemeMode } from '../domain/entities/ui';
 
 interface HeaderNavProps {
   readonly title: string;

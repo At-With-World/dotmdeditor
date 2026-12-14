@@ -1,16 +1,9 @@
 import { useCallback, useEffect, useState } from 'react';
-import type { ThemeMode } from '../shared/types';
-
-const THEME_STORAGE_KEY = 'dotmdeditor_theme';
-
-function getInitialTheme(): ThemeMode {
-  if (typeof window === 'undefined') return 'dark';
-  const stored = window.localStorage.getItem(THEME_STORAGE_KEY);
-  if (stored === 'light' || stored === 'dark') {
-    return stored;
-  }
-  return window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
-}
+import type { ThemeMode } from '../domain/entities/ui';
+import {
+  loadStoredTheme,
+  persistTheme,
+} from '../infrastructure/browser/preferences.storage';
 
 export function useTheme(): {
   readonly theme: ThemeMode;
@@ -19,7 +12,7 @@ export function useTheme(): {
   const [theme, setTheme] = useState<ThemeMode>('dark');
 
   useEffect(() => {
-    const initial = getInitialTheme();
+    const initial = loadStoredTheme();
     setTheme(initial);
     document.documentElement.classList.toggle('dark', initial === 'dark');
   }, []);
@@ -27,8 +20,8 @@ export function useTheme(): {
   const toggleTheme = useCallback(() => {
     setTheme((prev) => {
       const next: ThemeMode = prev === 'dark' ? 'light' : 'dark';
-      if (typeof window !== 'undefined') {
-        window.localStorage.setItem(THEME_STORAGE_KEY, next);
+      persistTheme(next);
+      if (typeof document !== 'undefined') {
         document.documentElement.classList.toggle('dark', next === 'dark');
       }
       return next;

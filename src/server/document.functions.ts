@@ -1,74 +1,26 @@
 import { createServerFn } from '@tanstack/react-start';
-import { getRequestHeaders } from '@tanstack/react-start/server';
-import { drizzle } from 'drizzle-orm/d1';
-import { and, desc, eq } from 'drizzle-orm';
 import { z } from 'zod';
+import type { MarkdownDocument } from '../domain/entities/document';
+import type { UserSession } from '../domain/entities/user';
 import {
-  folders,
-  markdownDocuments,
-  type MarkdownDocumentEntity,
-} from '../shared/db/schema';
-import type { UserSession } from '../shared/types';
-import { createAuth, getWorkerEnv } from './auth';
-import { parseFrontmatter } from '../lib/markdown';
+  getOptionalSession,
+  requireSession,
+} from '../infrastructure/auth/session-provider';
+import { createServerContainer } from './container';
 
-async function requireSession(): Promise<UserSession> {
-  const auth = createAuth();
-  const headers = getRequestHeaders();
-  const result = await auth.api.getSession({ headers });
-
-  if (!result?.user) {
-    throw new Error('Unauthorized: please sign in to access your documents.');
-  }
-
-  return {
-    id: result.user.id,
-    email: result.user.email,
-    name: result.user.name,
-    createdAt:
-      result.user.createdAt instanceof Date
-        ? result.user.createdAt.toISOString()
-        : String(result.user.createdAt),
-  };
-}
+const UNAUTHORIZED_MSG = 'Unauthorized: please sign in to access your documents.';
 
 export const getSessionFn = createServerFn({ method: 'GET' }).handler(
   async (): Promise<UserSession | null> => {
-    try {
-      const auth = createAuth();
-      const headers = getRequestHeaders();
-      const result = await auth.api.getSession({ headers });
-
-      if (!result?.user) {
-        return null;
-      }
-
-      return {
-        id: result.user.id,
-        email: result.user.email,
-        name: result.user.name,
-        createdAt:
-          result.user.createdAt instanceof Date
-            ? result.user.createdAt.toISOString()
-            : String(result.user.createdAt),
-      };
-    } catch {
-      return null;
-    }
+    return await getOptionalSession();
   },
 );
 
 export const getDocumentsFn = createServerFn({ method: 'GET' }).handler(
-  async (): Promise<MarkdownDocumentEntity[]> => {
-    const currentUser = await requireSession();
-    const { DB } = getWorkerEnv();
-    const db = drizzle(DB);
-
-    return await db
-      .select()
-      .from(markdownDocuments)
-      .where(eq(markdownDocuments.userId, currentUser.id))
-      .orderBy(desc(markdownDocuments.updatedAt));
+  async (): Promise<MarkdownDocument[]> => {
+    const currentUser = await requireSession(UNAUTHORIZED_MSG);
+    const { documents } = createServerContainer();
+    return await documents.listDocuments(currentUser.id);
   },
 );
 
@@ -78,23 +30,10 @@ const docIdSchema = z.object({
 
 export const getDocumentByIdFn = createServerFn({ method: 'GET' })
   .validator((input: z.infer<typeof docIdSchema>) => docIdSchema.parse(input))
-  .handler(async ({ data }): Promise<MarkdownDocumentEntity | null> => {
-    const currentUser = await requireSession();
-    const { DB } = getWorkerEnv();
-    const db = drizzle(DB);
-
-    const rows = await db
-      .select()
-      .from(markdownDocuments)
-      .where(
-        and(
-          eq(markdownDocuments.id, data.id),
-          eq(markdownDocuments.userId, currentUser.id),
-        ),
-      )
-      .limit(1);
-
-    return rows[0] ?? null;
+  .handler(async ({ data }): Promise<MarkdownDocument | null> => {
+    const currentUser = await requireSession(UNAUTHORIZED_MSG);
+    const { documents } = createServerContainer();
+    return await documents.getDocumentById(currentUser.id, data.id);
   });
 
 const createDocumentSchema = z.object({
@@ -108,41 +47,10 @@ export const createDocumentFn = createServerFn({ method: 'POST' })
   .validator((input: z.infer<typeof createDocumentSchema>) =>
     createDocumentSchema.parse(input),
   )
-  .handler(async ({ data }): Promise<MarkdownDocumentEntity> => {
-    const currentUser = await requireSession();
-    const { DB } = getWorkerEnv();
-    const db = drizzle(DB);
-
-    const folderId = data.folderId ?? null;
-    if (folderId) {
-      const targetFolder = await db
-        .select({ id: folders.id })
-        .from(folders)
-        .where(and(eq(folders.id, folderId), eq(folders.userId, currentUser.id)))
-        .limit(1);
-      if (targetFolder.length === 0) {
-        throw new Error('Target folder not found.');
-      }
-    }
-
-    const now = new Date().toISOString();
-    const parsed = parseFrontmatter(data.rawContent);
-    const id = data.id ?? crypto.randomUUID();
-
-    const newDoc: MarkdownDocumentEntity = {
-      id,
-      userId: currentUser.id,
-      folderId,
-      title: data.title.trim() || 'Untitled Document',
-      frontmatter: parsed.frontmatter,
-      rawContent: data.rawContent,
-      bodyContent: parsed.bodyContent,
-      createdAt: now,
-      updatedAt: now,
-    };
-
-    await db.insert(markdownDocuments).values(newDoc);
-    return newDoc;
+  .handler(async ({ data }): Promise<MarkdownDocument> => {
+    const currentUser = await requireSession(UNAUTHORIZED_MSG);
+    const { documents } = createServerContainer();
+    return await documents.createDocument(currentUser.id, data);
   });
 
 const saveDocumentSchema = z.object({
@@ -156,55 +64,9 @@ export const saveDocumentFn = createServerFn({ method: 'POST' })
     saveDocumentSchema.parse(input),
   )
   .handler(async ({ data }): Promise<{ readonly success: true; readonly updatedAt: string }> => {
-    const currentUser = await requireSession();
-    const { DB } = getWorkerEnv();
-    const db = drizzle(DB);
-
-    const now = new Date().toISOString();
-    const parsed = parseFrontmatter(data.rawContent);
-
-    const existing = await db
-      .select({ id: markdownDocuments.id })
-      .from(markdownDocuments)
-      .where(
-        and(
-          eq(markdownDocuments.id, data.id),
-          eq(markdownDocuments.userId, currentUser.id),
-        ),
-      )
-      .limit(1);
-
-    if (existing.length > 0) {
-      await db
-        .update(markdownDocuments)
-        .set({
-          title: data.title.trim() || 'Untitled Document',
-          frontmatter: parsed.frontmatter,
-          rawContent: data.rawContent,
-          bodyContent: parsed.bodyContent,
-          updatedAt: now,
-        })
-        .where(
-          and(
-            eq(markdownDocuments.id, data.id),
-            eq(markdownDocuments.userId, currentUser.id),
-          ),
-        );
-    } else {
-      await db.insert(markdownDocuments).values({
-        id: data.id,
-        userId: currentUser.id,
-        folderId: null,
-        title: data.title.trim() || 'Untitled Document',
-        frontmatter: parsed.frontmatter,
-        rawContent: data.rawContent,
-        bodyContent: parsed.bodyContent,
-        createdAt: now,
-        updatedAt: now,
-      });
-    }
-
-    return { success: true, updatedAt: now };
+    const currentUser = await requireSession(UNAUTHORIZED_MSG);
+    const { documents } = createServerContainer();
+    return await documents.saveDocument(currentUser.id, data);
   });
 
 const renameDocumentSchema = z.object({
@@ -217,25 +79,9 @@ export const renameDocumentFn = createServerFn({ method: 'POST' })
     renameDocumentSchema.parse(input),
   )
   .handler(async ({ data }): Promise<{ readonly success: true; readonly updatedAt: string }> => {
-    const currentUser = await requireSession();
-    const { DB } = getWorkerEnv();
-    const db = drizzle(DB);
-    const now = new Date().toISOString();
-
-    await db
-      .update(markdownDocuments)
-      .set({
-        title: data.title.trim() || 'Untitled Document',
-        updatedAt: now,
-      })
-      .where(
-        and(
-          eq(markdownDocuments.id, data.id),
-          eq(markdownDocuments.userId, currentUser.id),
-        ),
-      );
-
-    return { success: true, updatedAt: now };
+    const currentUser = await requireSession(UNAUTHORIZED_MSG);
+    const { documents } = createServerContainer();
+    return await documents.renameDocument(currentUser.id, data);
   });
 
 const moveDocumentSchema = z.object({
@@ -248,53 +94,15 @@ export const moveDocumentFn = createServerFn({ method: 'POST' })
     moveDocumentSchema.parse(input),
   )
   .handler(async ({ data }): Promise<{ readonly success: true; readonly updatedAt: string }> => {
-    const currentUser = await requireSession();
-    const { DB } = getWorkerEnv();
-    const db = drizzle(DB);
-
-    if (data.folderId) {
-      const targetFolder = await db
-        .select({ id: folders.id })
-        .from(folders)
-        .where(and(eq(folders.id, data.folderId), eq(folders.userId, currentUser.id)))
-        .limit(1);
-      if (targetFolder.length === 0) {
-        throw new Error('Target folder not found.');
-      }
-    }
-
-    const now = new Date().toISOString();
-    await db
-      .update(markdownDocuments)
-      .set({
-        folderId: data.folderId,
-        updatedAt: now,
-      })
-      .where(
-        and(
-          eq(markdownDocuments.id, data.id),
-          eq(markdownDocuments.userId, currentUser.id),
-        ),
-      );
-
-    return { success: true, updatedAt: now };
+    const currentUser = await requireSession(UNAUTHORIZED_MSG);
+    const { documents } = createServerContainer();
+    return await documents.moveDocument(currentUser.id, data);
   });
 
 export const deleteDocumentFn = createServerFn({ method: 'POST' })
   .validator((input: z.infer<typeof docIdSchema>) => docIdSchema.parse(input))
   .handler(async ({ data }): Promise<{ readonly success: true }> => {
-    const currentUser = await requireSession();
-    const { DB } = getWorkerEnv();
-    const db = drizzle(DB);
-
-    await db
-      .delete(markdownDocuments)
-      .where(
-        and(
-          eq(markdownDocuments.id, data.id),
-          eq(markdownDocuments.userId, currentUser.id),
-        ),
-      );
-
-    return { success: true };
+    const currentUser = await requireSession(UNAUTHORIZED_MSG);
+    const { documents } = createServerContainer();
+    return await documents.deleteDocument(currentUser.id, data.id);
   });

@@ -1,11 +1,11 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useReducer, useState } from 'react';
 import {
   Check,
   ChevronDown,
   ChevronRight,
   FilePlus,
   FileText,
-  Folder,
+  Folder as FolderIcon,
   FolderInput,
   FolderOpen,
   FolderPlus,
@@ -16,19 +16,27 @@ import {
   Trash2,
   X,
 } from 'lucide-react';
-import type { FolderEntity, MarkdownDocumentEntity } from '../shared/db/schema';
+import type { MarkdownDocument } from '../domain/entities/document';
+import type { Folder, FolderTreeNode } from '../domain/entities/folder';
 import {
   buildFolderTree,
   flattenFoldersForSelect,
   getDescendantFolderIds,
   getFolderPath,
-  type FolderTreeNode,
-} from '../lib/folder-tree';
+} from '../domain/services/folder-tree';
+import {
+  INITIAL_SIDEBAR_INTERACTION_STATE,
+  sidebarInteractionReducer,
+} from '../domain/state-machines/sidebar-interaction.machine';
+import {
+  loadExpandedFolderIds,
+  persistExpandedFolderIds,
+} from '../infrastructure/browser/preferences.storage';
 
 interface DocSidebarProps {
   readonly isOpen: boolean;
-  readonly folders: readonly FolderEntity[];
-  readonly documents: readonly MarkdownDocumentEntity[];
+  readonly folders: readonly Folder[];
+  readonly documents: readonly MarkdownDocument[];
   readonly sharedDocIds?: ReadonlySet<string>;
   readonly activeDocId: string | null;
   readonly dirtyDocId: string | null;
@@ -43,45 +51,10 @@ interface DocSidebarProps {
   readonly onCreateFolder: (
     name: string,
     parentId?: string | null,
-  ) => Promise<FolderEntity | null>;
+  ) => Promise<Folder | null>;
   readonly onRenameFolder: (folderId: string, newName: string) => Promise<void>;
   readonly onDeleteFolder: (folderId: string) => Promise<void>;
   readonly onMoveFolder: (folderId: string, parentId: string | null) => Promise<void>;
-}
-
-type DragItem =
-  | { readonly type: 'doc'; readonly id: string; readonly currentFolderId: string | null }
-  | { readonly type: 'folder'; readonly id: string; readonly currentParentId: string | null };
-
-type MoveTargetModal =
-  | {
-      readonly type: 'doc';
-      readonly id: string;
-      readonly label: string;
-      readonly currentFolderId: string | null;
-    }
-  | {
-      readonly type: 'folder';
-      readonly id: string;
-      readonly label: string;
-      readonly currentParentId: string | null;
-    };
-
-const EXPANDED_STORAGE_KEY = 'dotmdeditor_expanded_folders';
-
-function loadExpandedFolders(): Set<string> {
-  if (typeof window === 'undefined') return new Set();
-  try {
-    const raw = window.localStorage.getItem(EXPANDED_STORAGE_KEY);
-    if (!raw) return new Set();
-    const parsed: unknown = JSON.parse(raw);
-    if (Array.isArray(parsed)) {
-      return new Set(parsed.filter((v): v is string => typeof v === 'string'));
-    }
-    return new Set();
-  } catch {
-    return new Set();
-  }
 }
 
 export const DocSidebar: React.FC<DocSidebarProps> = ({
@@ -105,33 +78,17 @@ export const DocSidebar: React.FC<DocSidebarProps> = ({
   onMoveFolder,
 }) => {
   const [searchQuery, setSearchQuery] = useState('');
-  const [editingDocId, setEditingDocId] = useState<string | null>(null);
-  const [editingDocTitle, setEditingDocTitle] = useState('');
-  const [confirmDeleteDocId, setConfirmDeleteDocId] = useState<string | null>(null);
-  const [editingFolderId, setEditingFolderId] = useState<string | null>(null);
-  const [editingFolderName, setEditingFolderName] = useState('');
-  const [confirmDeleteFolderId, setConfirmDeleteFolderId] = useState<string | null>(null);
-  const [creatingFolderParentId, setCreatingFolderParentId] = useState<
-    string | null | undefined
-  >(undefined);
-  const [newFolderName, setNewFolderName] = useState('');
-  const [expandedIds, setExpandedIds] = useState<Set<string>>(() =>
-    loadExpandedFolders(),
+  const [interaction, dispatch] = useReducer(
+    sidebarInteractionReducer,
+    INITIAL_SIDEBAR_INTERACTION_STATE,
   );
-  const [dragItem, setDragItem] = useState<DragItem | null>(null);
-  const [dragOverTarget, setDragOverTarget] = useState<string | 'root' | null>(null);
-  const [moveModal, setMoveModal] = useState<MoveTargetModal | null>(null);
+  const [expandedIds, setExpandedIds] = useState<Set<string>>(() =>
+    loadExpandedFolderIds(),
+  );
   const [width, setWidth] = useState(272);
 
   useEffect(() => {
-    try {
-      window.localStorage.setItem(
-        EXPANDED_STORAGE_KEY,
-        JSON.stringify(Array.from(expandedIds)),
-      );
-    } catch {
-      // Ignore storage errors
-    }
+    persistExpandedFolderIds(expandedIds);
   }, [expandedIds]);
 
   useEffect(() => {
@@ -159,6 +116,9 @@ export const DocSidebar: React.FC<DocSidebarProps> = ({
   );
 
   const isSearching = searchQuery.trim().length > 0;
+  const moveModal = interaction.kind === 'moving' ? interaction.target : null;
+  const dragItem = interaction.kind === 'dragging' ? interaction.item : null;
+  const dragOverTarget = interaction.kind === 'dragging' ? interaction.overTarget : null;
 
   const moveOptions = useMemo(() => {
     if (!moveModal) return [];
@@ -215,34 +175,35 @@ export const DocSidebar: React.FC<DocSidebarProps> = ({
   };
 
   const commitDocRename = async (docId: string) => {
-    const trimmed = editingDocTitle.trim();
+    if (interaction.kind !== 'renaming_doc' || interaction.docId !== docId) return;
+    const trimmed = interaction.title.trim();
+    dispatch({ type: 'CANCEL' });
     if (trimmed) {
       await onRenameDocument(docId, trimmed);
     }
-    setEditingDocId(null);
   };
 
   const commitFolderRename = async (folderId: string) => {
-    const trimmed = editingFolderName.trim();
+    if (interaction.kind !== 'renaming_folder' || interaction.folderId !== folderId) return;
+    const trimmed = interaction.name.trim();
+    dispatch({ type: 'CANCEL' });
     if (trimmed) {
       await onRenameFolder(folderId, trimmed);
     }
-    setEditingFolderId(null);
   };
 
   const startCreateFolder = (parentId: string | null) => {
     if (parentId) {
       ensureExpanded(parentId);
     }
-    setCreatingFolderParentId(parentId);
-    setNewFolderName('');
+    dispatch({ type: 'START_CREATE_FOLDER', parentId });
   };
 
   const commitCreateFolder = async () => {
-    const trimmed = newFolderName.trim();
-    const targetParent = creatingFolderParentId ?? null;
-    setCreatingFolderParentId(undefined);
-    setNewFolderName('');
+    if (interaction.kind !== 'creating_folder') return;
+    const trimmed = interaction.name.trim();
+    const targetParent = interaction.parentId;
+    dispatch({ type: 'CANCEL' });
     if (!trimmed) return;
     const created = await onCreateFolder(trimmed, targetParent);
     if (created) {
@@ -280,8 +241,7 @@ export const DocSidebar: React.FC<DocSidebarProps> = ({
     e.preventDefault();
     e.stopPropagation();
     const item = dragItem;
-    setDragItem(null);
-    setDragOverTarget(null);
+    dispatch({ type: 'DRAG_END' });
     if (!item || !canDropOnFolder(targetFolderId)) return;
 
     ensureExpanded(targetFolderId);
@@ -296,8 +256,7 @@ export const DocSidebar: React.FC<DocSidebarProps> = ({
     e.preventDefault();
     e.stopPropagation();
     const item = dragItem;
-    setDragItem(null);
-    setDragOverTarget(null);
+    dispatch({ type: 'DRAG_END' });
     if (!item || !canDropOnRoot()) return;
 
     if (item.type === 'doc') {
@@ -307,55 +266,62 @@ export const DocSidebar: React.FC<DocSidebarProps> = ({
     }
   };
 
-  const renderCreateFolderInput = (depth: number) => (
-    <div
-      style={{ paddingLeft: `${depth * 14 + 8}px` }}
-      className="h-9 flex items-center gap-1.5 pr-2 rounded-lg bg-surface-muted-light/70 dark:bg-surface-muted-dark/70 border border-brand-500/50"
-    >
-      <Folder className="w-4 h-4 shrink-0 text-brand-500 dark:text-accent-soft" strokeWidth={1.5} />
-      <input
-        type="text"
-        value={newFolderName}
-        onChange={(e) => setNewFolderName(e.target.value)}
-        onKeyDown={(e) => {
-          if (e.key === 'Enter') {
-            void commitCreateFolder();
-          } else if (e.key === 'Escape') {
-            setCreatingFolderParentId(undefined);
-            setNewFolderName('');
-          }
-        }}
-        placeholder="Folder name..."
-        autoFocus
-        className="flex-1 min-w-0 h-7 px-2 text-xs rounded-md bg-canvas-light dark:bg-canvas-dark border border-brand-500 text-text-primary-light dark:text-text-primary-dark focus:outline-none"
-      />
-      <button
-        type="button"
-        onClick={() => void commitCreateFolder()}
-        className="p-1 rounded hover:bg-canvas-light dark:hover:bg-canvas-dark text-success cursor-pointer"
-        aria-label="Create folder"
-      >
-        <Check className="w-3.5 h-3.5" strokeWidth={1.5} />
-      </button>
-      <button
-        type="button"
-        onClick={() => {
-          setCreatingFolderParentId(undefined);
-          setNewFolderName('');
-        }}
-        className="p-1 rounded hover:bg-canvas-light dark:hover:bg-canvas-dark text-text-muted-light dark:text-text-muted-dark cursor-pointer"
-        aria-label="Cancel folder creation"
-      >
-        <X className="w-3.5 h-3.5" strokeWidth={1.5} />
-      </button>
-    </div>
-  );
+  const renderCreateFolderInput = (depth: number) => {
+    if (interaction.kind !== 'creating_folder') return null;
 
-  const renderDocumentRow = (doc: MarkdownDocumentEntity, depth: number) => {
+    return (
+      <div
+        style={{ paddingLeft: `${depth * 14 + 8}px` }}
+        className="h-9 flex items-center gap-1.5 pr-2 rounded-lg bg-surface-muted-light/70 dark:bg-surface-muted-dark/70 border border-brand-500/50"
+      >
+        <FolderIcon
+          className="w-4 h-4 shrink-0 text-brand-500 dark:text-accent-soft"
+          strokeWidth={1.5}
+        />
+        <input
+          type="text"
+          value={interaction.name}
+          onChange={(e) =>
+            dispatch({ type: 'UPDATE_NEW_FOLDER_NAME', name: e.target.value })
+          }
+          onKeyDown={(e) => {
+            if (e.key === 'Enter') {
+              void commitCreateFolder();
+            } else if (e.key === 'Escape') {
+              dispatch({ type: 'CANCEL' });
+            }
+          }}
+          placeholder="Folder name..."
+          autoFocus
+          className="flex-1 min-w-0 h-7 px-2 text-xs rounded-md bg-canvas-light dark:bg-canvas-dark border border-brand-500 text-text-primary-light dark:text-text-primary-dark focus:outline-none"
+        />
+        <button
+          type="button"
+          onClick={() => void commitCreateFolder()}
+          className="p-1 rounded hover:bg-canvas-light dark:hover:bg-canvas-dark text-success cursor-pointer"
+          aria-label="Create folder"
+        >
+          <Check className="w-3.5 h-3.5" strokeWidth={1.5} />
+        </button>
+        <button
+          type="button"
+          onClick={() => dispatch({ type: 'CANCEL' })}
+          className="p-1 rounded hover:bg-canvas-light dark:hover:bg-canvas-dark text-text-muted-light dark:text-text-muted-dark cursor-pointer"
+          aria-label="Cancel folder creation"
+        >
+          <X className="w-3.5 h-3.5" strokeWidth={1.5} />
+        </button>
+      </div>
+    );
+  };
+
+  const renderDocumentRow = (doc: MarkdownDocument, depth: number) => {
     const isActive = doc.id === activeDocId;
     const isDirty = doc.id === dirtyDocId;
-    const isEditing = editingDocId === doc.id;
-    const isConfirmingDelete = confirmDeleteDocId === doc.id;
+    const isEditing =
+      interaction.kind === 'renaming_doc' && interaction.docId === doc.id;
+    const isConfirmingDelete =
+      interaction.kind === 'confirming_delete_doc' && interaction.docId === doc.id;
 
     return (
       <div
@@ -365,16 +331,16 @@ export const DocSidebar: React.FC<DocSidebarProps> = ({
           e.stopPropagation();
           e.dataTransfer.effectAllowed = 'move';
           e.dataTransfer.setData('text/plain', doc.id);
-          setDragItem({
-            type: 'doc',
-            id: doc.id,
-            currentFolderId: doc.folderId ?? null,
+          dispatch({
+            type: 'DRAG_START',
+            item: {
+              type: 'doc',
+              id: doc.id,
+              currentFolderId: doc.folderId ?? null,
+            },
           });
         }}
-        onDragEnd={() => {
-          setDragItem(null);
-          setDragOverTarget(null);
-        }}
+        onDragEnd={() => dispatch({ type: 'DRAG_END' })}
         style={{ paddingLeft: `${depth * 14 + 8}px` }}
         className={`group h-9 flex items-center justify-between gap-1.5 pr-2 rounded-lg text-sm transition-colors duration-150 ${
           isActive
@@ -386,13 +352,15 @@ export const DocSidebar: React.FC<DocSidebarProps> = ({
           <div className="flex items-center gap-1 flex-1 min-w-0">
             <input
               type="text"
-              value={editingDocTitle}
-              onChange={(e) => setEditingDocTitle(e.target.value)}
+              value={interaction.title}
+              onChange={(e) =>
+                dispatch({ type: 'UPDATE_DOC_TITLE', title: e.target.value })
+              }
               onKeyDown={(e) => {
                 if (e.key === 'Enter') {
                   void commitDocRename(doc.id);
                 } else if (e.key === 'Escape') {
-                  setEditingDocId(null);
+                  dispatch({ type: 'CANCEL' });
                 }
               }}
               autoFocus
@@ -408,7 +376,7 @@ export const DocSidebar: React.FC<DocSidebarProps> = ({
             </button>
             <button
               type="button"
-              onClick={() => setEditingDocId(null)}
+              onClick={() => dispatch({ type: 'CANCEL' })}
               className="p-1 rounded hover:bg-canvas-light dark:hover:bg-canvas-dark text-text-muted-light dark:text-text-muted-dark cursor-pointer"
               aria-label="Cancel rename"
             >
@@ -422,7 +390,7 @@ export const DocSidebar: React.FC<DocSidebarProps> = ({
               <button
                 type="button"
                 onClick={() => {
-                  setConfirmDeleteDocId(null);
+                  dispatch({ type: 'CANCEL' });
                   void onDeleteDocument(doc.id);
                 }}
                 className="px-2 py-0.5 rounded bg-error text-white font-medium hover:opacity-90 cursor-pointer"
@@ -431,7 +399,7 @@ export const DocSidebar: React.FC<DocSidebarProps> = ({
               </button>
               <button
                 type="button"
-                onClick={() => setConfirmDeleteDocId(null)}
+                onClick={() => dispatch({ type: 'CANCEL' })}
                 className="px-1.5 py-0.5 rounded text-text-secondary-light dark:text-text-secondary-dark hover:bg-canvas-light dark:hover:bg-canvas-dark cursor-pointer"
               >
                 Cancel
@@ -472,11 +440,14 @@ export const DocSidebar: React.FC<DocSidebarProps> = ({
               <button
                 type="button"
                 onClick={() =>
-                  setMoveModal({
-                    type: 'doc',
-                    id: doc.id,
-                    label: doc.title,
-                    currentFolderId: doc.folderId ?? null,
+                  dispatch({
+                    type: 'OPEN_MOVE_MODAL',
+                    target: {
+                      type: 'doc',
+                      id: doc.id,
+                      label: doc.title,
+                      currentFolderId: doc.folderId ?? null,
+                    },
                   })
                 }
                 className="p-1 rounded hover:bg-canvas-light dark:hover:bg-canvas-dark text-text-muted-light dark:text-text-muted-dark hover:text-text-primary-light dark:hover:text-text-primary-dark cursor-pointer"
@@ -487,11 +458,13 @@ export const DocSidebar: React.FC<DocSidebarProps> = ({
               </button>
               <button
                 type="button"
-                onClick={() => {
-                  setConfirmDeleteDocId(null);
-                  setEditingDocId(doc.id);
-                  setEditingDocTitle(doc.title);
-                }}
+                onClick={() =>
+                  dispatch({
+                    type: 'START_RENAME_DOC',
+                    docId: doc.id,
+                    currentTitle: doc.title,
+                  })
+                }
                 className="p-1 rounded hover:bg-canvas-light dark:hover:bg-canvas-dark text-text-muted-light dark:text-text-muted-dark hover:text-text-primary-light dark:hover:text-text-primary-dark cursor-pointer"
                 title="Rename"
                 aria-label={`Rename ${doc.title}`}
@@ -500,10 +473,9 @@ export const DocSidebar: React.FC<DocSidebarProps> = ({
               </button>
               <button
                 type="button"
-                onClick={() => {
-                  setEditingDocId(null);
-                  setConfirmDeleteDocId(doc.id);
-                }}
+                onClick={() =>
+                  dispatch({ type: 'START_DELETE_DOC', docId: doc.id })
+                }
                 className="p-1 rounded hover:bg-red-50 dark:hover:bg-red-950/40 text-text-muted-light dark:text-text-muted-dark hover:text-error cursor-pointer"
                 title="Delete"
                 aria-label={`Delete ${doc.title}`}
@@ -519,12 +491,17 @@ export const DocSidebar: React.FC<DocSidebarProps> = ({
 
   const renderFolderNode = (node: FolderTreeNode, depth: number): React.ReactNode => {
     const { folder, children, documents: folderDocs, totalDocCount } = node;
+    const isCreatingChildFolder =
+      interaction.kind === 'creating_folder' && interaction.parentId === folder.id;
     const isExpanded =
       expandedIds.has(folder.id) ||
       (isSearching && matchingFolderIds.has(folder.id)) ||
-      creatingFolderParentId === folder.id;
-    const isEditing = editingFolderId === folder.id;
-    const isConfirmingDelete = confirmDeleteFolderId === folder.id;
+      isCreatingChildFolder;
+    const isEditing =
+      interaction.kind === 'renaming_folder' && interaction.folderId === folder.id;
+    const isConfirmingDelete =
+      interaction.kind === 'confirming_delete_folder' &&
+      interaction.folderId === folder.id;
     const isDropTarget = dragOverTarget === folder.id && canDropOnFolder(folder.id);
 
     return (
@@ -535,30 +512,26 @@ export const DocSidebar: React.FC<DocSidebarProps> = ({
             e.stopPropagation();
             e.dataTransfer.effectAllowed = 'move';
             e.dataTransfer.setData('text/plain', folder.id);
-            setDragItem({
-              type: 'folder',
-              id: folder.id,
-              currentParentId: folder.parentId ?? null,
+            dispatch({
+              type: 'DRAG_START',
+              item: {
+                type: 'folder',
+                id: folder.id,
+                currentParentId: folder.parentId ?? null,
+              },
             });
           }}
-          onDragEnd={() => {
-            setDragItem(null);
-            setDragOverTarget(null);
-          }}
+          onDragEnd={() => dispatch({ type: 'DRAG_END' })}
           onDragOver={(e) => {
             if (!canDropOnFolder(folder.id)) return;
             e.preventDefault();
             e.stopPropagation();
             e.dataTransfer.dropEffect = 'move';
-            if (dragOverTarget !== folder.id) {
-              setDragOverTarget(folder.id);
-            }
+            dispatch({ type: 'DRAG_OVER', target: folder.id });
           }}
           onDragLeave={(e) => {
             e.stopPropagation();
-            if (dragOverTarget === folder.id) {
-              setDragOverTarget(null);
-            }
+            dispatch({ type: 'DRAG_LEAVE', target: folder.id });
           }}
           onDrop={(e) => void handleDropOnFolder(e, folder.id)}
           style={{ paddingLeft: `${depth * 14 + 6}px` }}
@@ -572,13 +545,15 @@ export const DocSidebar: React.FC<DocSidebarProps> = ({
             <div className="flex items-center gap-1 flex-1 min-w-0">
               <input
                 type="text"
-                value={editingFolderName}
-                onChange={(e) => setEditingFolderName(e.target.value)}
+                value={interaction.name}
+                onChange={(e) =>
+                  dispatch({ type: 'UPDATE_FOLDER_NAME', name: e.target.value })
+                }
                 onKeyDown={(e) => {
                   if (e.key === 'Enter') {
                     void commitFolderRename(folder.id);
                   } else if (e.key === 'Escape') {
-                    setEditingFolderId(null);
+                    dispatch({ type: 'CANCEL' });
                   }
                 }}
                 autoFocus
@@ -594,7 +569,7 @@ export const DocSidebar: React.FC<DocSidebarProps> = ({
               </button>
               <button
                 type="button"
-                onClick={() => setEditingFolderId(null)}
+                onClick={() => dispatch({ type: 'CANCEL' })}
                 className="p-1 rounded hover:bg-canvas-light dark:hover:bg-canvas-dark text-text-muted-light dark:text-text-muted-dark cursor-pointer"
                 aria-label="Cancel folder rename"
               >
@@ -608,7 +583,7 @@ export const DocSidebar: React.FC<DocSidebarProps> = ({
                 <button
                   type="button"
                   onClick={() => {
-                    setConfirmDeleteFolderId(null);
+                    dispatch({ type: 'CANCEL' });
                     void onDeleteFolder(folder.id);
                   }}
                   className="px-2 py-0.5 rounded bg-error text-white font-medium hover:opacity-90 cursor-pointer"
@@ -617,7 +592,7 @@ export const DocSidebar: React.FC<DocSidebarProps> = ({
                 </button>
                 <button
                   type="button"
-                  onClick={() => setConfirmDeleteFolderId(null)}
+                  onClick={() => dispatch({ type: 'CANCEL' })}
                   className="px-1.5 py-0.5 rounded text-text-secondary-light dark:text-text-secondary-dark hover:bg-canvas-light dark:hover:bg-canvas-dark cursor-pointer"
                 >
                   Cancel
@@ -648,7 +623,7 @@ export const DocSidebar: React.FC<DocSidebarProps> = ({
                     strokeWidth={1.5}
                   />
                 ) : (
-                  <Folder
+                  <FolderIcon
                     className="w-4 h-4 shrink-0 text-amber-600 dark:text-amber-400"
                     strokeWidth={1.5}
                   />
@@ -694,11 +669,14 @@ export const DocSidebar: React.FC<DocSidebarProps> = ({
                   type="button"
                   onClick={(e) => {
                     e.stopPropagation();
-                    setMoveModal({
-                      type: 'folder',
-                      id: folder.id,
-                      label: folder.name,
-                      currentParentId: folder.parentId ?? null,
+                    dispatch({
+                      type: 'OPEN_MOVE_MODAL',
+                      target: {
+                        type: 'folder',
+                        id: folder.id,
+                        label: folder.name,
+                        currentParentId: folder.parentId ?? null,
+                      },
                     });
                   }}
                   className="p-1 rounded hover:bg-canvas-light dark:hover:bg-canvas-dark text-text-muted-light dark:text-text-muted-dark hover:text-text-primary-light dark:hover:text-text-primary-dark cursor-pointer"
@@ -711,9 +689,11 @@ export const DocSidebar: React.FC<DocSidebarProps> = ({
                   type="button"
                   onClick={(e) => {
                     e.stopPropagation();
-                    setConfirmDeleteFolderId(null);
-                    setEditingFolderId(folder.id);
-                    setEditingFolderName(folder.name);
+                    dispatch({
+                      type: 'START_RENAME_FOLDER',
+                      folderId: folder.id,
+                      currentName: folder.name,
+                    });
                   }}
                   className="p-1 rounded hover:bg-canvas-light dark:hover:bg-canvas-dark text-text-muted-light dark:text-text-muted-dark hover:text-text-primary-light dark:hover:text-text-primary-dark cursor-pointer"
                   title="Rename folder"
@@ -725,8 +705,7 @@ export const DocSidebar: React.FC<DocSidebarProps> = ({
                   type="button"
                   onClick={(e) => {
                     e.stopPropagation();
-                    setEditingFolderId(null);
-                    setConfirmDeleteFolderId(folder.id);
+                    dispatch({ type: 'START_DELETE_FOLDER', folderId: folder.id });
                   }}
                   className="p-1 rounded hover:bg-red-50 dark:hover:bg-red-950/40 text-text-muted-light dark:text-text-muted-dark hover:text-error cursor-pointer"
                   title="Delete folder"
@@ -741,12 +720,12 @@ export const DocSidebar: React.FC<DocSidebarProps> = ({
 
         {isExpanded && (
           <div className="space-y-0.5">
-            {creatingFolderParentId === folder.id && renderCreateFolderInput(depth + 1)}
+            {isCreatingChildFolder && renderCreateFolderInput(depth + 1)}
             {children.map((child) => renderFolderNode(child, depth + 1))}
             {folderDocs.map((doc) => renderDocumentRow(doc, depth + 1))}
             {children.length === 0 &&
               folderDocs.length === 0 &&
-              creatingFolderParentId !== folder.id && (
+              !isCreatingChildFolder && (
                 <div
                   style={{ paddingLeft: `${(depth + 1) * 14 + 14}px` }}
                   className="py-1.5 text-xs italic text-text-muted-light dark:text-text-muted-dark"
@@ -760,6 +739,8 @@ export const DocSidebar: React.FC<DocSidebarProps> = ({
     );
   };
 
+  const isCreatingRootFolder =
+    interaction.kind === 'creating_folder' && interaction.parentId === null;
   const isRootDropTarget = dragOverTarget === 'root' && canDropOnRoot();
 
   return (
@@ -829,15 +810,9 @@ export const DocSidebar: React.FC<DocSidebarProps> = ({
             if (!canDropOnRoot()) return;
             e.preventDefault();
             e.dataTransfer.dropEffect = 'move';
-            if (dragOverTarget !== 'root') {
-              setDragOverTarget('root');
-            }
+            dispatch({ type: 'DRAG_OVER', target: 'root' });
           }}
-          onDragLeave={() => {
-            if (dragOverTarget === 'root') {
-              setDragOverTarget(null);
-            }
-          }}
+          onDragLeave={() => dispatch({ type: 'DRAG_LEAVE', target: 'root' })}
           onDrop={(e) => void handleDropOnRoot(e)}
           className={`flex-1 overflow-y-auto px-3 py-4 transition-colors ${
             isRootDropTarget ? 'bg-brand-500/8 ring-1 ring-inset ring-brand-500/40' : ''
@@ -855,11 +830,11 @@ export const DocSidebar: React.FC<DocSidebarProps> = ({
           </div>
 
           <div className="space-y-0.5">
-            {creatingFolderParentId === null && renderCreateFolderInput(0)}
+            {isCreatingRootFolder && renderCreateFolderInput(0)}
 
             {rootFolders.length === 0 &&
             rootDocuments.length === 0 &&
-            creatingFolderParentId === undefined ? (
+            !isCreatingRootFolder ? (
               <div className="px-2 py-8 text-center text-xs text-text-muted-light dark:text-text-muted-dark">
                 {documents.length === 0 && folders.length === 0
                   ? 'No notes or folders yet'
@@ -890,7 +865,7 @@ export const DocSidebar: React.FC<DocSidebarProps> = ({
       {moveModal && (
         <div
           className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4"
-          onClick={() => setMoveModal(null)}
+          onClick={() => dispatch({ type: 'CANCEL' })}
         >
           <div
             className="w-full max-w-sm rounded-2xl border border-border-light dark:border-border-dark bg-surface-light dark:bg-surface-dark shadow-xl overflow-hidden"
@@ -907,7 +882,7 @@ export const DocSidebar: React.FC<DocSidebarProps> = ({
               </div>
               <button
                 type="button"
-                onClick={() => setMoveModal(null)}
+                onClick={() => dispatch({ type: 'CANCEL' })}
                 className="p-1 rounded-lg hover:bg-surface-muted-light dark:hover:bg-surface-muted-dark text-text-muted-light dark:text-text-muted-dark cursor-pointer"
                 aria-label="Close move dialog"
               >
@@ -920,7 +895,7 @@ export const DocSidebar: React.FC<DocSidebarProps> = ({
                 type="button"
                 onClick={async () => {
                   const target = moveModal;
-                  setMoveModal(null);
+                  dispatch({ type: 'CANCEL' });
                   if (target.type === 'doc') {
                     await onMoveDocument(target.id, null);
                   } else {
@@ -934,7 +909,7 @@ export const DocSidebar: React.FC<DocSidebarProps> = ({
                 }
                 className="w-full flex items-center gap-2 px-3 py-2 rounded-lg text-sm text-left hover:bg-surface-muted-light dark:hover:bg-surface-muted-dark text-text-primary-light dark:text-text-primary-dark disabled:opacity-40 disabled:cursor-default cursor-pointer"
               >
-                <Folder
+                <FolderIcon
                   className="w-4 h-4 text-text-muted-light dark:text-text-muted-dark shrink-0"
                   strokeWidth={1.5}
                 />
@@ -953,7 +928,7 @@ export const DocSidebar: React.FC<DocSidebarProps> = ({
                     disabled={isCurrent}
                     onClick={async () => {
                       const target = moveModal;
-                      setMoveModal(null);
+                      dispatch({ type: 'CANCEL' });
                       ensureExpanded(opt.id);
                       if (target.type === 'doc') {
                         await onMoveDocument(target.id, opt.id);
@@ -964,7 +939,7 @@ export const DocSidebar: React.FC<DocSidebarProps> = ({
                     style={{ paddingLeft: `${opt.depth * 14 + 12}px` }}
                     className="w-full flex items-center gap-2 pr-3 py-2 rounded-lg text-sm text-left hover:bg-surface-muted-light dark:hover:bg-surface-muted-dark text-text-primary-light dark:text-text-primary-dark disabled:opacity-40 disabled:cursor-default cursor-pointer"
                   >
-                    <Folder
+                    <FolderIcon
                       className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0"
                       strokeWidth={1.5}
                     />

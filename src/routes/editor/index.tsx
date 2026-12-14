@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useReducer, useState } from 'react';
 import { Link, createFileRoute } from '@tanstack/react-router';
 import {
   ChevronRight,
@@ -9,12 +9,16 @@ import {
   Plus,
 } from 'lucide-react';
 import { useEditorLayout } from '../../components/EditorLayoutContext';
-import { buildFolderTree, getFolderPath } from '../../lib/folder-tree';
+import { buildFolderTree, getFolderPath } from '../../domain/services/folder-tree';
 import {
   countWords,
   extractPlainExcerpt,
   formatRelativeTime,
-} from '../../lib/markdown';
+} from '../../domain/services/markdown';
+import {
+  folderCreationReducer,
+  INITIAL_FOLDER_CREATION_STATE,
+} from '../../domain/state-machines/folder-creation.machine';
 
 export const Route = createFileRoute('/editor/')({
   component: EditorDashboardPage,
@@ -31,8 +35,10 @@ function EditorDashboardPage() {
   } = useEditorLayout();
 
   const [currentFolderId, setCurrentFolderId] = useState<string | null>(null);
-  const [isCreatingFolder, setIsCreatingFolder] = useState(false);
-  const [folderNameInput, setFolderNameInput] = useState('');
+  const [folderCreation, dispatchFolderCreation] = useReducer(
+    folderCreationReducer,
+    INITIAL_FOLDER_CREATION_STATE,
+  );
 
   useEffect(() => {
     setActiveControls(null);
@@ -83,11 +89,17 @@ function EditorDashboardPage() {
 
   const handleCreateFolderSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    const trimmed = folderNameInput.trim();
+    if (folderCreation.status !== 'open') return;
+    const trimmed = folderCreation.name.trim();
     if (!trimmed) return;
-    await createNewFolder(trimmed, currentFolderId);
-    setFolderNameInput('');
-    setIsCreatingFolder(false);
+
+    dispatchFolderCreation({ type: 'SUBMIT_START' });
+    const created = await createNewFolder(trimmed, currentFolderId);
+    if (created) {
+      dispatchFolderCreation({ type: 'SUBMIT_SUCCESS' });
+    } else {
+      dispatchFolderCreation({ type: 'SUBMIT_FAILURE' });
+    }
   };
 
   if (documents.length === 0 && folders.length === 0) {
@@ -135,7 +147,7 @@ function EditorDashboardPage() {
           <div className="flex items-center gap-2 shrink-0">
             <button
               type="button"
-              onClick={() => setIsCreatingFolder((prev) => !prev)}
+              onClick={() => dispatchFolderCreation({ type: 'TOGGLE' })}
               className="h-9 inline-flex items-center justify-center gap-2 px-3.5 rounded-lg text-sm font-medium border border-border-light dark:border-border-dark bg-surface-light dark:bg-surface-dark hover:bg-surface-muted-light dark:hover:bg-surface-muted-dark text-text-primary-light dark:text-text-primary-dark transition-colors duration-150 cursor-pointer"
             >
               <FolderPlus className="w-4 h-4" strokeWidth={1.5} />
@@ -196,7 +208,7 @@ function EditorDashboardPage() {
         </nav>
 
         {/* Inline new folder bar */}
-        {isCreatingFolder && (
+        {folderCreation.status !== 'closed' && (
           <form
             onSubmit={(e) => void handleCreateFolderSubmit(e)}
             className="flex items-center gap-2.5 p-3 rounded-xl border border-brand-500/50 bg-surface-light dark:bg-surface-dark"
@@ -207,25 +219,32 @@ function EditorDashboardPage() {
             />
             <input
               type="text"
-              value={folderNameInput}
-              onChange={(e) => setFolderNameInput(e.target.value)}
+              value={folderCreation.name}
+              disabled={folderCreation.status === 'submitting'}
+              onChange={(e) =>
+                dispatchFolderCreation({ type: 'CHANGE_NAME', name: e.target.value })
+              }
+              onKeyDown={(e) => {
+                if (e.key === 'Escape') {
+                  dispatchFolderCreation({ type: 'CANCEL' });
+                }
+              }}
               placeholder={currentFolderId ? 'Subfolder name...' : 'Folder name...'}
               autoFocus
-              className="flex-1 min-w-0 bg-transparent text-sm text-text-primary-light dark:text-text-primary-dark placeholder:text-text-muted-light dark:placeholder:text-text-muted-dark focus:outline-none"
+              className="flex-1 min-w-0 bg-transparent text-sm text-text-primary-light dark:text-text-primary-dark placeholder:text-text-muted-light dark:placeholder:text-text-muted-dark focus:outline-none disabled:opacity-50"
             />
             <button
               type="submit"
-              className="h-8 px-3 rounded-lg text-xs font-medium bg-text-primary-light dark:bg-text-primary-dark text-canvas-light dark:text-canvas-dark hover:opacity-90 transition-opacity cursor-pointer"
+              disabled={folderCreation.status === 'submitting'}
+              className="h-8 px-3 rounded-lg text-xs font-medium bg-text-primary-light dark:bg-text-primary-dark text-canvas-light dark:text-canvas-dark hover:opacity-90 transition-opacity cursor-pointer disabled:opacity-50"
             >
-              Create
+              {folderCreation.status === 'submitting' ? 'Creating' : 'Create'}
             </button>
             <button
               type="button"
-              onClick={() => {
-                setIsCreatingFolder(false);
-                setFolderNameInput('');
-              }}
-              className="h-8 px-3 rounded-lg text-xs font-medium text-text-secondary-light dark:text-text-secondary-dark hover:bg-surface-muted-light dark:hover:bg-surface-muted-dark transition-colors cursor-pointer"
+              disabled={folderCreation.status === 'submitting'}
+              onClick={() => dispatchFolderCreation({ type: 'CANCEL' })}
+              className="h-8 px-3 rounded-lg text-xs font-medium text-text-secondary-light dark:text-text-secondary-dark hover:bg-surface-muted-light dark:hover:bg-surface-muted-dark transition-colors cursor-pointer disabled:opacity-50"
             >
               Cancel
             </button>

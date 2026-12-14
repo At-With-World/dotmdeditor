@@ -1,6 +1,8 @@
 import React, { createContext, useContext } from 'react';
-import type { FolderEntity, MarkdownDocumentEntity } from '../shared/db/schema';
-import type { ThemeMode, UserSession } from '../shared/types';
+import type { MarkdownDocument } from '../domain/entities/document';
+import type { Folder } from '../domain/entities/folder';
+import type { ThemeMode } from '../domain/entities/ui';
+import type { UserSession } from '../domain/entities/user';
 
 export interface ActiveDocumentControls {
   readonly docId: string;
@@ -16,8 +18,8 @@ export interface ActiveDocumentControls {
 
 export interface EditorLayoutContextValue {
   readonly user: UserSession;
-  readonly folders: readonly FolderEntity[];
-  readonly documents: readonly MarkdownDocumentEntity[];
+  readonly folders: readonly Folder[];
+  readonly documents: readonly MarkdownDocument[];
   readonly sharedDocIds: ReadonlySet<string>;
   readonly theme: ThemeMode;
   readonly isOnline: boolean;
@@ -26,7 +28,7 @@ export interface EditorLayoutContextValue {
   readonly createNewFolder: (
     name: string,
     parentId?: string | null,
-  ) => Promise<FolderEntity | null>;
+  ) => Promise<Folder | null>;
   readonly openShareModal: (docId: string, docTitle: string) => void;
   readonly syncDocumentInList: (doc: {
     readonly id: string;

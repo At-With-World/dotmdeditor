@@ -13,7 +13,7 @@ import {
   HighlightStyle,
 } from '@codemirror/language';
 import { tags } from '@lezer/highlight';
-import type { CursorPosition, ThemeMode } from '../shared/types';
+import type { CursorPosition, ThemeMode } from '../domain/entities/ui';
 
 export type FormatAction =
   | 'heading'

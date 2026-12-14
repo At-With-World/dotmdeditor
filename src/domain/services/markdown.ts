@@ -1,0 +1,192 @@
+import { parse as parseYaml, stringify as stringifyYaml } from 'yaml';
+import type { FrontmatterData, JsonValue } from '../entities/document';
+
+export interface ParsedMarkdown {
+  readonly frontmatter: FrontmatterData;
+  readonly bodyContent: string;
+  readonly hasFrontmatter: boolean;
+  readonly frontmatterError: string | null;
+}
+
+function toJsonValue(value: unknown): JsonValue {
+  if (
+    value === null ||
+    typeof value === 'string' ||
+    typeof value === 'number' ||
+    typeof value === 'boolean'
+  ) {
+    return value;
+  }
+  if (value instanceof Date) {
+    return value.toISOString();
+  }
+  if (Array.isArray(value)) {
+    return value.map((item) => toJsonValue(item));
+  }
+  if (typeof value === 'object') {
+    const result: Record<string, JsonValue> = {};
+    for (const [k, v] of Object.entries(value as Record<string, unknown>)) {
+      if (v !== undefined) {
+        result[k] = toJsonValue(v);
+      }
+    }
+    return result;
+  }
+  return String(value);
+}
+
+const FRONTMATTER_REGEX = /^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/;
+
+export function parseFrontmatter(rawContent: string): ParsedMarkdown {
+  const match = FRONTMATTER_REGEX.exec(rawContent);
+  if (!match) {
+    return {
+      frontmatter: {},
+      bodyContent: rawContent,
+      hasFrontmatter: false,
+      frontmatterError: null,
+    };
+  }
+
+  const yamlBlock = match[1] ?? '';
+  const bodyContent = rawContent.slice(match[0].length);
+
+  try {
+    const parsed: unknown = parseYaml(yamlBlock);
+    if (parsed !== null && typeof parsed === 'object' && !Array.isArray(parsed)) {
+      const normalized = toJsonValue(parsed);
+      return {
+        frontmatter:
+          normalized !== null &&
+          typeof normalized === 'object' &&
+          !Array.isArray(normalized)
+            ? normalized
+            : {},
+        bodyContent,
+        hasFrontmatter: true,
+        frontmatterError: null,
+      };
+    }
+    return {
+      frontmatter: {},
+      bodyContent,
+      hasFrontmatter: true,
+      frontmatterError: null,
+    };
+  } catch (err: unknown) {
+    const message =
+      err instanceof Error ? err.message : 'Check the formatting of your note details.';
+    return {
+      frontmatter: {},
+      bodyContent,
+      hasFrontmatter: true,
+      frontmatterError: message,
+    };
+  }
+}
+
+export function serializeMarkdown(
+  frontmatter: FrontmatterData,
+  bodyContent: string,
+): string {
+  const keys = Object.keys(frontmatter);
+  if (keys.length === 0) {
+    return bodyContent;
+  }
+  const yamlStr = stringifyYaml(frontmatter).trimEnd();
+  return `---\n${yamlStr}\n---\n\n${bodyContent.replace(/^\r?\n+/, '')}`;
+}
+
+export function countWords(text: string): number {
+  const parsed = parseFrontmatter(text);
+  const trimmed = parsed.bodyContent.trim();
+  if (!trimmed) return 0;
+  return trimmed.split(/\s+/).length;
+}
+
+export function estimateReadingMinutes(wordCount: number): number {
+  if (wordCount === 0) return 0;
+  return Math.max(1, Math.ceil(wordCount / 200));
+}
+
+export function extractPlainExcerpt(rawContent: string, maxLength = 140): string {
+  const { bodyContent } = parseFrontmatter(rawContent);
+  const cleaned = bodyContent
+    .replace(/```[\s\S]*?```/g, ' ')
+    .replace(/`([^`]+)`/g, '$1')
+    .replace(/!\[([^\]]*)\]\([^)]+\)/g, '$1')
+    .replace(/\[([^\]]+)\]\([^)]+\)/g, '$1')
+    .replace(/^#{1,6}\s+/gm, '')
+    .replace(/^\s*[-*+]\s+\[[ xX]\]\s+/gm, '')
+    .replace(/^\s*[-*+]\s+/gm, '')
+    .replace(/^\s*>\s+/gm, '')
+    .replace(/(\*\*|__|\*|_)(.*?)\1/g, '$2')
+    .replace(/\s+/g, ' ')
+    .trim();
+
+  if (!cleaned) return '';
+  if (cleaned.length <= maxLength) return cleaned;
+  return `${cleaned.slice(0, maxLength).trimEnd()}...`;
+}
+
+export function formatRelativeTime(isoDate: string, nowMs: number = Date.now()): string {
+  const date = new Date(isoDate);
+  if (Number.isNaN(date.getTime())) return '';
+
+  const diffSeconds = Math.floor((nowMs - date.getTime()) / 1000);
+  if (diffSeconds < 60) return 'Just now';
+
+  const diffMinutes = Math.floor(diffSeconds / 60);
+  if (diffMinutes < 60) return `${diffMinutes} min ago`;
+
+  const diffHours = Math.floor(diffMinutes / 60);
+  if (diffHours < 24) {
+    return diffHours === 1 ? '1 hour ago' : `${diffHours} hours ago`;
+  }
+
+  const diffDays = Math.floor(diffHours / 24);
+  if (diffDays === 1) return 'Yesterday';
+  if (diffDays < 7) return `${diffDays} days ago`;
+
+  const nowYear = new Date(nowMs).getFullYear();
+  return date.toLocaleDateString(undefined, {
+    month: 'short',
+    day: 'numeric',
+    year: date.getFullYear() !== nowYear ? 'numeric' : undefined,
+  });
+}
+
+export function sanitizeFilename(title: string): string {
+  const cleaned = title
+    .trim()
+    .toLowerCase()
+    .replace(/\.md$/i, '')
+    .replace(/[^a-z0-9-_]+/g, '-')
+    .replace(/^-+|-+$/g, '');
+  return `${cleaned || 'untitled-note'}.md`;
+}
+
+export function createStarterMarkdown(
+  title: string,
+  authorName: string,
+  todayIsoDate: string = new Date().toISOString().slice(0, 10),
+): string {
+  return `---
+author: ${authorName}
+date: ${todayIsoDate}
+status: draft
+---
+
+# ${title}
+
+Start writing here. Everything saves automatically as you type, and you can switch between writing and reading anytime using the bar above.
+
+## Ideas to try
+
+- [x] Give this note a title at the top
+- [ ] Use the toolbar above to add headings, lists, or quotes
+- [ ] Switch to Read view when you want to review your draft
+
+> Good writing starts with a quiet page.
+`;
+}

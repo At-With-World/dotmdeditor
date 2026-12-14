@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useMemo } from 'react';
 import { Link, createFileRoute } from '@tanstack/react-router';
 import {
   Check,
@@ -10,15 +10,16 @@ import {
   Moon,
   Sun,
 } from 'lucide-react';
-import { getPublicDocumentByTokenFn } from '../../server/share.functions';
 import { MarkdownPreview } from '../../components/MarkdownPreview';
 import {
   countWords,
-  downloadMarkdownFile,
   estimateReadingMinutes,
   formatRelativeTime,
-} from '../../lib/markdown';
+} from '../../domain/services/markdown';
+import { downloadMarkdownFile } from '../../infrastructure/browser/file-download';
+import { useClipboardCopy } from '../../lib/use-clipboard';
 import { useTheme } from '../../lib/use-theme';
+import { getPublicDocumentByTokenFn } from '../../server/share.functions';
 
 export const Route = createFileRoute('/s/$token')({
   loader: async ({ params }) => {
@@ -55,7 +56,7 @@ function formatDate(iso: string): string {
 function PublicSharedDocumentPage() {
   const { document } = Route.useLoaderData();
   const { theme, toggleTheme } = useTheme();
-  const [copied, setCopied] = useState(false);
+  const { copied, copy } = useClipboardCopy();
 
   const wordCount = useMemo(
     () => (document ? countWords(document.rawContent) : 0),
@@ -65,13 +66,7 @@ function PublicSharedDocumentPage() {
 
   const handleCopyUrl = async () => {
     if (typeof window === 'undefined') return;
-    try {
-      await window.navigator.clipboard.writeText(window.location.href);
-      setCopied(true);
-      window.setTimeout(() => setCopied(false), 2000);
-    } catch {
-      // Ignore clipboard failures
-    }
+    await copy(window.location.href);
   };
 
   if (!document) {
@@ -167,15 +162,17 @@ function PublicSharedDocumentPage() {
             )}
           </button>
 
-          <button
-            type="button"
-            onClick={() => downloadMarkdownFile(document.title, document.rawContent)}
-            className="h-8 inline-flex items-center gap-1.5 px-3 rounded-lg text-xs font-medium border border-border-light dark:border-border-dark bg-surface-light dark:bg-surface-dark hover:bg-surface-muted-light dark:hover:bg-surface-muted-dark text-text-primary-light dark:text-text-primary-dark transition-colors duration-150 cursor-pointer"
-            title="Download note"
-          >
-            <Download className="w-3.5 h-3.5" strokeWidth={1.5} />
-            <span className="hidden sm:inline">Download</span>
-          </button>
+          {document.allowDownload && (
+            <button
+              type="button"
+              onClick={() => downloadMarkdownFile(document.title, document.rawContent)}
+              className="h-8 inline-flex items-center gap-1.5 px-3 rounded-lg text-xs font-medium border border-border-light dark:border-border-dark bg-surface-light dark:bg-surface-dark hover:bg-surface-muted-light dark:hover:bg-surface-muted-dark text-text-primary-light dark:text-text-primary-dark transition-colors duration-150 cursor-pointer"
+              title="Download note"
+            >
+              <Download className="w-3.5 h-3.5" strokeWidth={1.5} />
+              <span className="hidden sm:inline">Download</span>
+            </button>
+          )}
 
           <button
             type="button"

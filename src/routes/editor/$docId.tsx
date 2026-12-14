@@ -1,20 +1,17 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link, createFileRoute } from '@tanstack/react-router';
 import { FileQuestion } from 'lucide-react';
+import { useEditorLayout } from '../../components/EditorLayoutContext';
+import { EditorWorkspace } from '../../components/EditorWorkspace';
+import { StatusBar } from '../../components/StatusBar';
+import type { CursorPosition, ViewMode } from '../../domain/entities/ui';
+import { countWords } from '../../domain/services/markdown';
+import { downloadMarkdownFile } from '../../infrastructure/browser/file-download';
+import { useDocumentSync, type SaveDocumentAdapter } from '../../lib/use-document-sync';
 import {
   getDocumentByIdFn,
   saveDocumentFn,
 } from '../../server/document.functions';
-import type { CursorPosition, ViewMode } from '../../shared/types';
-import { countWords, downloadMarkdownFile } from '../../lib/markdown';
-import {
-  clearLocalDraft,
-  loadLocalDraft,
-  saveLocalDraft,
-} from '../../lib/local-drafts';
-import { EditorWorkspace } from '../../components/EditorWorkspace';
-import { StatusBar } from '../../components/StatusBar';
-import { useEditorLayout } from '../../components/EditorLayoutContext';
 
 export const Route = createFileRoute('/editor/$docId')({
   loader: async ({ params }) => {
@@ -23,6 +20,10 @@ export const Route = createFileRoute('/editor/$docId')({
   },
   component: EditorDocumentRoute,
 });
+
+const saveDocumentViaRpc: SaveDocumentAdapter = async (input) => {
+  return await saveDocumentFn({ data: input });
+};
 
 function EditorDocumentRoute() {
   const { docId } = Route.useParams();
@@ -37,143 +38,34 @@ function EditorDocumentRoute() {
     pushToast,
   } = useEditorLayout();
 
-  const [title, setTitle] = useState(serverDoc?.title ?? '');
-  const [rawContent, setRawContent] = useState(serverDoc?.rawContent ?? '');
   const [viewMode, setViewMode] = useState<ViewMode>('split');
   const [cursor, setCursor] = useState<CursorPosition>({ line: 1, ch: 1 });
-  const [isSynced, setIsSynced] = useState(true);
-  const [isSaving, setIsSaving] = useState(false);
 
-  const hasHydratedDocRef = useRef(false);
-  const lastSavedRef = useRef<{ title: string; rawContent: string }>({
-    title: serverDoc?.title ?? '',
-    rawContent: serverDoc?.rawContent ?? '',
-  });
+  const { state, isSynced, isSaving, setTitle, setRawContent, manualSave } =
+    useDocumentSync({
+      docId,
+      serverDoc,
+      isOnline,
+      saveDocument: saveDocumentViaRpc,
+      onSynced: syncDocumentInList,
+      onToast: pushToast,
+    });
 
-  // Sync state when switching documents
+  // Reset cursor when switching documents
   useEffect(() => {
-    hasHydratedDocRef.current = false;
-    if (!serverDoc) return;
-
-    const draft = loadLocalDraft(docId);
-    if (draft && draft.updatedAt > serverDoc.updatedAt) {
-      setTitle(draft.title);
-      setRawContent(draft.rawContent);
-      setIsSynced(false);
-      lastSavedRef.current = {
-        title: serverDoc.title,
-        rawContent: serverDoc.rawContent,
-      };
-    } else {
-      setTitle(serverDoc.title);
-      setRawContent(serverDoc.rawContent);
-      setIsSynced(true);
-      lastSavedRef.current = {
-        title: serverDoc.title,
-        rawContent: serverDoc.rawContent,
-      };
-    }
     setCursor({ line: 1, ch: 1 });
-    hasHydratedDocRef.current = true;
-  }, [docId, serverDoc]);
-
-  const persistDocument = useCallback(
-    async (
-      nextTitle: string,
-      nextContent: string,
-      showToastOnSuccess: boolean,
-    ) => {
-      if (!serverDoc) return;
-
-      const now = new Date().toISOString();
-      saveLocalDraft({
-        id: docId,
-        title: nextTitle,
-        rawContent: nextContent,
-        updatedAt: now,
-      });
-
-      if (!isOnline) {
-        setIsSynced(false);
-        return;
-      }
-
-      setIsSaving(true);
-      try {
-        const cleanTitle = nextTitle.trim() || 'Untitled note';
-        const result = await saveDocumentFn({
-          data: {
-            id: docId,
-            title: cleanTitle,
-            rawContent: nextContent,
-          },
-        });
-        clearLocalDraft(docId);
-        lastSavedRef.current = { title: nextTitle, rawContent: nextContent };
-        setIsSynced(true);
-        syncDocumentInList({
-          id: docId,
-          title: cleanTitle,
-          rawContent: nextContent,
-          updatedAt: result.updatedAt,
-        });
-        if (showToastOnSuccess) {
-          pushToast('success', 'Saved');
-        }
-      } catch (err: unknown) {
-        setIsSynced(false);
-        pushToast(
-          'error',
-          err instanceof Error
-            ? `Could not save online right now: ${err.message}`
-            : 'Could not save online right now. Your changes are kept on this device.',
-        );
-      } finally {
-        setIsSaving(false);
-      }
-    },
-    [docId, isOnline, pushToast, serverDoc, syncDocumentInList],
-  );
-
-  // Debounced auto-save
-  useEffect(() => {
-    if (!hasHydratedDocRef.current || !serverDoc) return;
-    if (
-      title === lastSavedRef.current.title &&
-      rawContent === lastSavedRef.current.rawContent
-    ) {
-      return;
-    }
-
-    setIsSynced(false);
-    const timer = window.setTimeout(() => {
-      void persistDocument(title, rawContent, false);
-    }, 900);
-
-    return () => window.clearTimeout(timer);
-  }, [title, rawContent, persistDocument, serverDoc]);
-
-  // Auto-sync pending local draft when connection returns
-  useEffect(() => {
-    if (isOnline && !isSynced && hasHydratedDocRef.current && serverDoc) {
-      void persistDocument(title, rawContent, false);
-    }
-  }, [isOnline, isSynced, persistDocument, rawContent, serverDoc, title]);
-
-  const handleManualSave = useCallback(() => {
-    void persistDocument(title, rawContent, true);
-  }, [persistDocument, rawContent, title]);
+  }, [docId]);
 
   const handleExportMarkdown = useCallback(() => {
-    downloadMarkdownFile(title, rawContent);
+    downloadMarkdownFile(state.title, state.rawContent);
     pushToast('success', 'Note downloaded');
-  }, [pushToast, rawContent, title]);
+  }, [pushToast, state.rawContent, state.title]);
 
   const isShared = sharedDocIds.has(docId);
 
   const handleOpenShare = useCallback(() => {
-    openShareModal(docId, title.trim() || 'Untitled Document');
-  }, [docId, openShareModal, title]);
+    openShareModal(docId, state.title.trim() || 'Untitled Document');
+  }, [docId, openShareModal, state.title]);
 
   // Register document controls in shared HeaderNav
   useEffect(() => {
@@ -184,12 +76,12 @@ function EditorDocumentRoute() {
 
     setActiveControls({
       docId,
-      title,
+      title: state.title,
       isSynced,
       isSaving,
       isShared,
       onTitleChange: setTitle,
-      onManualSave: handleManualSave,
+      onManualSave: manualSave,
       onExportMarkdown: handleExportMarkdown,
       onOpenShare: handleOpenShare,
     });
@@ -200,17 +92,18 @@ function EditorDocumentRoute() {
   }, [
     docId,
     handleExportMarkdown,
-    handleManualSave,
     handleOpenShare,
     isSaving,
     isShared,
     isSynced,
+    manualSave,
     serverDoc,
     setActiveControls,
-    title,
+    setTitle,
+    state.title,
   ]);
 
-  const wordCount = useMemo(() => countWords(rawContent), [rawContent]);
+  const wordCount = useMemo(() => countWords(state.rawContent), [state.rawContent]);
 
   if (!serverDoc) {
     return (
@@ -241,7 +134,7 @@ function EditorDocumentRoute() {
   return (
     <div className="flex-1 flex flex-col min-h-0 overflow-hidden">
       <EditorWorkspace
-        rawContent={rawContent}
+        rawContent={state.rawContent}
         onContentChange={setRawContent}
         onCursorChange={setCursor}
         viewMode={viewMode}

@@ -25,9 +25,10 @@ import {
   renameFolderFn,
 } from '../server/folder.functions';
 import { getSharedDocumentIdsFn } from '../server/share.functions';
-import type { FolderEntity, MarkdownDocumentEntity } from '../shared/db/schema';
+import type { MarkdownDocument } from '../domain/entities/document';
+import type { Folder } from '../domain/entities/folder';
+import { createStarterMarkdown } from '../domain/services/markdown';
 import { signOut } from '../lib/auth-client';
-import { createStarterMarkdown } from '../lib/markdown';
 import { useTheme } from '../lib/use-theme';
 import { HeaderNav } from '../components/HeaderNav';
 import { DocSidebar } from '../components/DocSidebar';
@@ -71,8 +72,8 @@ function EditorLayout() {
   const activeDocId = typeof params.docId === 'string' ? params.docId : null;
 
   const { theme, toggleTheme } = useTheme();
-  const [documents, setDocuments] = useState<MarkdownDocumentEntity[]>(initialDocuments);
-  const [folders, setFolders] = useState<FolderEntity[]>(initialFolders);
+  const [documents, setDocuments] = useState<MarkdownDocument[]>(initialDocuments);
+  const [folders, setFolders] = useState<Folder[]>(initialFolders);
   const [sharedDocIds, setSharedDocIds] = useState<Set<string>>(
     () => new Set(initialSharedDocIds),
   );
@@ -213,7 +214,7 @@ function EditorLayout() {
   );
 
   const createNewFolder = useCallback(
-    async (name: string, parentId: string | null = null): Promise<FolderEntity | null> => {
+    async (name: string, parentId: string | null = null): Promise<Folder | null> => {
       if (!isOnline) {
         pushToast('error', 'You are offline. Reconnect to create a folder.');
         return null;

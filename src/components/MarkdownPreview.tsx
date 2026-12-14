@@ -4,9 +4,9 @@ import remarkGfm from 'remark-gfm';
 import remarkMath from 'remark-math';
 import rehypeKatex from 'rehype-katex';
 import { AlertCircle } from 'lucide-react';
-import { parseFrontmatter } from '../lib/markdown';
+import { parseFrontmatter } from '../domain/services/markdown';
 import { MermaidDiagram } from './MermaidDiagram';
-import type { ThemeMode } from '../shared/types';
+import type { ThemeMode } from '../domain/entities/ui';
 
 interface MarkdownPreviewProps {
   readonly rawContent: string;

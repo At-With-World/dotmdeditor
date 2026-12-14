@@ -1,8 +1,9 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useReducer, useRef } from 'react';
 import {
   Check,
   Clock,
   Copy,
+  Download,
   ExternalLink,
   Globe,
   Loader2,
@@ -11,14 +12,20 @@ import {
   ShieldCheck,
   X,
 } from 'lucide-react';
+import type { ShareExpiryOption } from '../domain/entities/share';
+import {
+  createInitialShareModalState,
+  shareModalReducer,
+} from '../domain/state-machines/share-modal.machine';
+import { useClipboardCopy } from '../lib/use-clipboard';
 import {
   enableDocumentShareFn,
   getDocumentShareFn,
   regenerateShareTokenFn,
   revokeDocumentShareFn,
+  updateShareAllowDownloadFn,
   updateShareExpiryFn,
 } from '../server/share.functions';
-import type { DocumentShareInfo, ShareExpiryOption } from '../shared/types';
 
 interface ShareModalProps {
   readonly isOpen: boolean;
@@ -60,56 +67,49 @@ export const ShareModal: React.FC<ShareModalProps> = ({
   onShareStateChange,
   onToast,
 }) => {
-  const [shareInfo, setShareInfo] = useState<DocumentShareInfo | null>(null);
-  const [isLoading, setIsLoading] = useState(false);
-  const [loadError, setLoadError] = useState<string | null>(null);
-  const [reloadNonce, setReloadNonce] = useState(0);
-  const [isMutating, setIsMutating] = useState(false);
-  const [expiry, setExpiry] = useState<ShareExpiryOption>('never');
-  const [copied, setCopied] = useState(false);
-  const [confirmRotate, setConfirmRotate] = useState(false);
+  const [state, dispatch] = useReducer(
+    shareModalReducer,
+    undefined,
+    createInitialShareModalState,
+  );
+  const { copied, copy, reset: resetCopy } = useClipboardCopy();
 
   const onShareStateChangeRef = useRef(onShareStateChange);
   const onToastRef = useRef(onToast);
   onShareStateChangeRef.current = onShareStateChange;
   onToastRef.current = onToast;
 
+  const requestIdRef = useRef(0);
+
+  const loadShare = useCallback(async () => {
+    const reqId = ++requestIdRef.current;
+    dispatch({ type: 'LOAD_START' });
+    resetCopy();
+
+    try {
+      const info = await getDocumentShareFn({ data: { documentId } });
+      if (requestIdRef.current !== reqId) return;
+      dispatch({ type: 'LOAD_SUCCESS', shareInfo: info });
+      onShareStateChangeRef.current(documentId, info !== null && info.isActive);
+    } catch (err: unknown) {
+      if (requestIdRef.current !== reqId) return;
+      const message =
+        err instanceof Error ? err.message : 'Failed to load sharing settings.';
+      dispatch({ type: 'LOAD_FAILURE', error: message });
+      onToastRef.current('error', message);
+    }
+  }, [documentId, resetCopy]);
+
   // Fetch share status only when the modal opens or documentId changes
   useEffect(() => {
     if (!isOpen) return;
-    let cancelled = false;
-
-    async function loadShare() {
-      setIsLoading(true);
-      setLoadError(null);
-      setConfirmRotate(false);
-      setCopied(false);
-      try {
-        const info = await getDocumentShareFn({ data: { documentId } });
-        if (!cancelled) {
-          setShareInfo(info);
-          onShareStateChangeRef.current(documentId, info !== null && info.isActive);
-        }
-      } catch (err: unknown) {
-        if (!cancelled) {
-          const message =
-            err instanceof Error ? err.message : 'Failed to load sharing settings.';
-          setLoadError(message);
-          onToastRef.current('error', message);
-        }
-      } finally {
-        if (!cancelled) {
-          setIsLoading(false);
-        }
-      }
-    }
-
     void loadShare();
 
     return () => {
-      cancelled = true;
+      // Invalidate any in-flight load request on close/unmount
+      requestIdRef.current += 1;
     };
-  }, [documentId, isOpen, reloadNonce]);
+  }, [isOpen, loadShare]);
 
   // Escape key handler in its own effect so callback identity never re-triggers fetch
   useEffect(() => {
@@ -129,10 +129,16 @@ export const ShareModal: React.FC<ShareModalProps> = ({
     return null;
   }
 
-  const isShared = shareInfo !== null && shareInfo.isActive;
+  const isShared = state.status === 'shared';
+  const isMutating =
+    (state.status === 'private' && state.isMutating) ||
+    (state.status === 'shared' && state.substate === 'mutating');
+  const confirmRotate =
+    state.status === 'shared' && state.substate === 'confirming_rotate';
+
   const publicUrl =
-    isShared && typeof window !== 'undefined'
-      ? `${window.location.origin}/s/${shareInfo.shareToken}`
+    state.status === 'shared' && typeof window !== 'undefined'
+      ? `${window.location.origin}/s/${state.shareInfo.shareToken}`
       : '';
 
   const handleToggleShare = async () => {
@@ -141,34 +147,37 @@ export const ShareModal: React.FC<ShareModalProps> = ({
       return;
     }
 
-    setIsMutating(true);
-    setConfirmRotate(false);
+    dispatch({ type: 'MUTATION_START' });
     try {
       if (isShared) {
         await revokeDocumentShareFn({ data: { documentId } });
-        setShareInfo(null);
+        dispatch({ type: 'SHARE_REVOKED' });
+        resetCopy();
         onShareStateChange(documentId, false);
         onToast('success', 'Link turned off. Previous links no longer open this note.');
       } else {
         const created = await enableDocumentShareFn({
-          data: { documentId, expiry },
+          data: {
+            documentId,
+            expiry: state.expiry,
+            allowDownload: state.allowDownload,
+          },
         });
-        setShareInfo(created);
+        dispatch({ type: 'SHARE_ENABLED', shareInfo: created });
         onShareStateChange(documentId, true);
         onToast('success', 'Share link created');
       }
     } catch (err: unknown) {
+      dispatch({ type: 'MUTATION_FAILURE' });
       onToast(
         'error',
         err instanceof Error ? err.message : 'Failed to update sharing settings.',
       );
-    } finally {
-      setIsMutating(false);
     }
   };
 
   const handleExpiryChange = async (nextExpiry: ShareExpiryOption) => {
-    setExpiry(nextExpiry);
+    dispatch({ type: 'SET_EXPIRY', expiry: nextExpiry });
     if (!isShared) return;
 
     if (!isOnline) {
@@ -176,12 +185,12 @@ export const ShareModal: React.FC<ShareModalProps> = ({
       return;
     }
 
-    setIsMutating(true);
+    dispatch({ type: 'MUTATION_START' });
     try {
       const updated = await updateShareExpiryFn({
         data: { documentId, expiry: nextExpiry },
       });
-      setShareInfo(updated);
+      dispatch({ type: 'SHARE_UPDATED', shareInfo: updated });
       onToast(
         'success',
         nextExpiry === 'never'
@@ -189,12 +198,43 @@ export const ShareModal: React.FC<ShareModalProps> = ({
           : 'Link expiration updated.',
       );
     } catch (err: unknown) {
+      dispatch({ type: 'MUTATION_FAILURE' });
       onToast(
         'error',
         err instanceof Error ? err.message : 'Failed to update link expiration.',
       );
-    } finally {
-      setIsMutating(false);
+    }
+  };
+
+  const handleToggleAllowDownload = async () => {
+    const nextAllowDownload = !state.allowDownload;
+    dispatch({ type: 'SET_ALLOW_DOWNLOAD', allowDownload: nextAllowDownload });
+    if (!isShared) return;
+
+    if (!isOnline) {
+      dispatch({ type: 'MUTATION_FAILURE' });
+      onToast('error', 'Cannot update download permission while offline.');
+      return;
+    }
+
+    dispatch({ type: 'MUTATION_START' });
+    try {
+      const updated = await updateShareAllowDownloadFn({
+        data: { documentId, allowDownload: nextAllowDownload },
+      });
+      dispatch({ type: 'SHARE_UPDATED', shareInfo: updated });
+      onToast(
+        'success',
+        nextAllowDownload
+          ? 'Download enabled for public viewers.'
+          : 'Download disabled for public viewers.',
+      );
+    } catch (err: unknown) {
+      dispatch({ type: 'MUTATION_FAILURE' });
+      onToast(
+        'error',
+        err instanceof Error ? err.message : 'Failed to update download permission.',
+      );
     }
   };
 
@@ -204,31 +244,27 @@ export const ShareModal: React.FC<ShareModalProps> = ({
       return;
     }
 
-    setIsMutating(true);
-    setConfirmRotate(false);
+    dispatch({ type: 'MUTATION_START' });
     try {
       const rotated = await regenerateShareTokenFn({ data: { documentId } });
-      setShareInfo(rotated);
-      setCopied(false);
+      dispatch({ type: 'SHARE_UPDATED', shareInfo: rotated });
+      resetCopy();
       onToast('success', 'New share link created. The old link no longer works.');
     } catch (err: unknown) {
+      dispatch({ type: 'MUTATION_FAILURE' });
       onToast(
         'error',
         err instanceof Error ? err.message : 'Failed to regenerate link.',
       );
-    } finally {
-      setIsMutating(false);
     }
   };
 
   const handleCopyLink = async () => {
     if (!publicUrl) return;
-    try {
-      await window.navigator.clipboard.writeText(publicUrl);
-      setCopied(true);
+    const ok = await copy(publicUrl);
+    if (ok) {
       onToast('success', 'Link copied');
-      window.setTimeout(() => setCopied(false), 2000);
-    } catch {
+    } else {
       onToast('error', 'Could not copy the link. Please copy it manually.');
     }
   };
@@ -270,17 +306,17 @@ export const ShareModal: React.FC<ShareModalProps> = ({
 
         {/* Body */}
         <div className="p-5 space-y-4">
-          {isLoading ? (
+          {state.status === 'loading' ? (
             <div className="py-8 flex flex-col items-center justify-center gap-2 text-xs text-text-secondary-light dark:text-text-secondary-dark">
               <Loader2 className="w-5 h-5 animate-spin text-brand-500" />
               <span>Loading sharing settings...</span>
             </div>
-          ) : loadError ? (
+          ) : state.status === 'load_error' ? (
             <div className="py-6 text-center space-y-3">
-              <p className="text-xs text-error">{loadError}</p>
+              <p className="text-xs text-error">{state.error}</p>
               <button
                 type="button"
-                onClick={() => setReloadNonce((n) => n + 1)}
+                onClick={() => void loadShare()}
                 className="inline-flex items-center justify-center px-3.5 py-1.5 rounded-lg text-xs font-medium bg-brand-500 hover:bg-brand-600 text-white transition-colors cursor-pointer"
               >
                 Try again
@@ -338,7 +374,7 @@ export const ShareModal: React.FC<ShareModalProps> = ({
               </div>
 
               {/* Active Link Details */}
-              {isShared && (
+              {state.status === 'shared' && (
                 <div className="space-y-3.5">
                   <div className="space-y-1.5">
                     <label
@@ -394,7 +430,7 @@ export const ShareModal: React.FC<ShareModalProps> = ({
                       <span>Link expiration</span>
                     </div>
                     <select
-                      value={expiry}
+                      value={state.expiry}
                       disabled={isMutating || !isOnline}
                       onChange={(e) =>
                         void handleExpiryChange(e.target.value as ShareExpiryOption)
@@ -410,11 +446,38 @@ export const ShareModal: React.FC<ShareModalProps> = ({
                     </select>
                   </div>
 
-                  {shareInfo.expiresAt && (
+                  {state.shareInfo.expiresAt && (
                     <p className="text-[11px] text-amber-700 dark:text-amber-400">
-                      Active until {formatDateTime(shareInfo.expiresAt)}
+                      Active until {formatDateTime(state.shareInfo.expiresAt)}
                     </p>
                   )}
+
+                  {/* Allow download toggle */}
+                  <div className="flex items-center justify-between gap-3">
+                    <div className="flex items-center gap-1.5 text-xs text-text-secondary-light dark:text-text-secondary-dark">
+                      <Download className="w-3.5 h-3.5 shrink-0" />
+                      <span>Allow download (.md)</span>
+                    </div>
+                    <button
+                      type="button"
+                      role="switch"
+                      aria-checked={state.allowDownload}
+                      disabled={isMutating || !isOnline}
+                      onClick={() => void handleToggleAllowDownload()}
+                      className={`relative inline-flex h-5 w-9 shrink-0 items-center rounded-full transition-colors cursor-pointer disabled:opacity-50 disabled:pointer-events-none ${
+                        state.allowDownload
+                          ? 'bg-brand-500'
+                          : 'bg-border-light dark:bg-border-dark'
+                      }`}
+                      aria-label="Toggle allow download"
+                    >
+                      <span
+                        className={`inline-block h-3.5 w-3.5 transform rounded-full bg-white shadow-xs transition-transform ${
+                          state.allowDownload ? 'translate-x-4.5' : 'translate-x-1'
+                        }`}
+                      />
+                    </button>
+                  </div>
 
                   {/* Rotate Token */}
                   <div className="pt-2 border-t border-border-light dark:border-border-dark">
@@ -426,7 +489,7 @@ export const ShareModal: React.FC<ShareModalProps> = ({
                         <div className="flex items-center gap-1.5 shrink-0">
                           <button
                             type="button"
-                            onClick={() => setConfirmRotate(false)}
+                            onClick={() => dispatch({ type: 'CANCEL_ROTATE_CONFIRM' })}
                             className="px-2 py-1 rounded text-xs text-text-secondary-light dark:text-text-secondary-dark hover:bg-surface-muted-light dark:hover:bg-surface-muted-dark cursor-pointer"
                           >
                             Cancel
@@ -445,7 +508,7 @@ export const ShareModal: React.FC<ShareModalProps> = ({
                       <button
                         type="button"
                         disabled={isMutating || !isOnline}
-                        onClick={() => setConfirmRotate(true)}
+                        onClick={() => dispatch({ type: 'REQUEST_ROTATE_CONFIRM' })}
                         className="inline-flex items-center gap-1.5 text-xs font-medium text-text-secondary-light dark:text-text-secondary-dark hover:text-text-primary-light dark:hover:text-text-primary-dark transition-colors cursor-pointer disabled:opacity-50"
                       >
                         <RefreshCw className="w-3.5 h-3.5" strokeWidth={1.5} />

@@ -1,9 +1,13 @@
-import React, { useState } from 'react';
+import React, { useReducer, useState } from 'react';
 import { createFileRoute, redirect, useNavigate } from '@tanstack/react-router';
 import { AlertCircle, Check, Feather, Loader2, Moon, Sun } from 'lucide-react';
+import {
+  authFormReducer,
+  INITIAL_AUTH_FORM_STATE,
+} from '../domain/state-machines/auth-form.machine';
 import { signIn, signUp } from '../lib/auth-client';
-import { getSessionFn } from '../server/document.functions';
 import { useTheme } from '../lib/use-theme';
+import { getSessionFn } from '../server/document.functions';
 
 export const Route = createFileRoute('/login')({
   beforeLoad: async () => {
@@ -15,22 +19,22 @@ export const Route = createFileRoute('/login')({
   component: LoginPage,
 });
 
-type AuthMode = 'signin' | 'signup';
-
 function LoginPage() {
   const navigate = useNavigate();
   const { theme, toggleTheme } = useTheme();
-  const [mode, setMode] = useState<AuthMode>('signin');
+  const [authState, dispatch] = useReducer(authFormReducer, INITIAL_AUTH_FORM_STATE);
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
-  const [isSubmitting, setIsSubmitting] = useState(false);
-  const [errorMessage, setErrorMessage] = useState<string | null>(null);
+
+  const { mode, submission } = authState;
+  const isSubmitting = submission.status === 'submitting';
+  const errorMessage = submission.status === 'error' ? submission.message : null;
 
   const handleSubmit = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
-    setErrorMessage(null);
-    setIsSubmitting(true);
+    if (isSubmitting) return;
+    dispatch({ type: 'SUBMIT_START' });
 
     try {
       if (mode === 'signup') {
@@ -40,9 +44,11 @@ function LoginPage() {
           password,
         });
         if (result.error) {
-          setErrorMessage(
-            result.error.message ?? 'Could not create your account. Please try again.',
-          );
+          dispatch({
+            type: 'SUBMIT_ERROR',
+            message:
+              result.error.message ?? 'Could not create your account. Please try again.',
+          });
           return;
         }
       } else {
@@ -51,20 +57,23 @@ function LoginPage() {
           password,
         });
         if (result.error) {
-          setErrorMessage(
-            result.error.message ?? 'The email or password does not match our records.',
-          );
+          dispatch({
+            type: 'SUBMIT_ERROR',
+            message:
+              result.error.message ?? 'The email or password does not match our records.',
+          });
           return;
         }
       }
 
+      dispatch({ type: 'SUBMIT_SUCCESS' });
       await navigate({ to: '/editor' });
     } catch (err: unknown) {
-      setErrorMessage(
-        err instanceof Error ? err.message : 'Something went wrong. Please try again.',
-      );
-    } finally {
-      setIsSubmitting(false);
+      dispatch({
+        type: 'SUBMIT_ERROR',
+        message:
+          err instanceof Error ? err.message : 'Something went wrong. Please try again.',
+      });
     }
   };
 
@@ -173,11 +182,9 @@ function LoginPage() {
               <div className="grid grid-cols-2 gap-1 p-1 rounded-xl bg-surface-muted-light dark:bg-canvas-dark">
                 <button
                   type="button"
-                  onClick={() => {
-                    setMode('signin');
-                    setErrorMessage(null);
-                  }}
-                  className={`h-8 text-xs font-medium rounded-lg transition-colors duration-150 cursor-pointer ${
+                  disabled={isSubmitting}
+                  onClick={() => dispatch({ type: 'SWITCH_MODE', mode: 'signin' })}
+                  className={`h-8 text-xs font-medium rounded-lg transition-colors duration-150 cursor-pointer disabled:opacity-50 ${
                     mode === 'signin'
                       ? 'bg-surface-light dark:bg-surface-muted-dark text-text-primary-light dark:text-text-primary-dark shadow-[0_1px_2px_rgba(0,0,0,0.06)] dark:shadow-none'
                       : 'text-text-secondary-light dark:text-text-secondary-dark hover:text-text-primary-light dark:hover:text-text-primary-dark'
@@ -187,11 +194,9 @@ function LoginPage() {
                 </button>
                 <button
                   type="button"
-                  onClick={() => {
-                    setMode('signup');
-                    setErrorMessage(null);
-                  }}
-                  className={`h-8 text-xs font-medium rounded-lg transition-colors duration-150 cursor-pointer ${
+                  disabled={isSubmitting}
+                  onClick={() => dispatch({ type: 'SWITCH_MODE', mode: 'signup' })}
+                  className={`h-8 text-xs font-medium rounded-lg transition-colors duration-150 cursor-pointer disabled:opacity-50 ${
                     mode === 'signup'
                       ? 'bg-surface-light dark:bg-surface-muted-dark text-text-primary-light dark:text-text-primary-dark shadow-[0_1px_2px_rgba(0,0,0,0.06)] dark:shadow-none'
                       : 'text-text-secondary-light dark:text-text-secondary-dark hover:text-text-primary-light dark:hover:text-text-primary-dark'

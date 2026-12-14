@@ -1,0 +1,296 @@
+import { describe, it } from 'node:test';
+import assert from 'node:assert/strict';
+import {
+  createInitialDocumentSyncState,
+  documentSyncReducer,
+  isDocumentSaving,
+  isDocumentSynced,
+  shouldScheduleAutosave,
+} from '../document-sync.machine.ts';
+import {
+  createInitialShareModalState,
+  shareModalReducer,
+} from '../share-modal.machine.ts';
+import {
+  INITIAL_SIDEBAR_INTERACTION_STATE,
+  sidebarInteractionReducer,
+} from '../sidebar-interaction.machine.ts';
+import {
+  authFormReducer,
+  INITIAL_AUTH_FORM_STATE,
+} from '../auth-form.machine.ts';
+import {
+  INITIAL_MERMAID_RENDER_STATE,
+  mermaidRenderReducer,
+} from '../mermaid-render.machine.ts';
+import {
+  clipboardReducer,
+  INITIAL_CLIPBOARD_STATE,
+} from '../clipboard.machine.ts';
+import {
+  folderCreationReducer,
+  INITIAL_FOLDER_CREATION_STATE,
+} from '../folder-creation.machine.ts';
+
+describe('documentSyncReducer', () => {
+  it('hydrates cleanly and transitions through edit -> save -> synced', () => {
+    let state = createInitialDocumentSyncState('doc-1');
+    state = documentSyncReducer(state, {
+      type: 'HYDRATE',
+      docId: 'doc-1',
+      title: 'Hello',
+      rawContent: 'Body',
+      lastSaved: { title: 'Hello', rawContent: 'Body' },
+      hasPendingLocalDraft: false,
+      isOnline: true,
+    });
+    assert.equal(state.status, 'synced');
+    assert.equal(isDocumentSynced(state), true);
+
+    state = documentSyncReducer(state, {
+      type: 'EDIT_CONTENT',
+      rawContent: 'Body updated',
+      isOnline: true,
+    });
+    assert.equal(state.status, 'dirty');
+    assert.equal(shouldScheduleAutosave(state), true);
+
+    const rev = state.revision;
+    state = documentSyncReducer(state, { type: 'SAVE_STARTED', revision: rev });
+    assert.equal(state.status, 'saving');
+    assert.equal(isDocumentSaving(state), true);
+
+    state = documentSyncReducer(state, {
+      type: 'SAVE_SUCCEEDED',
+      revision: rev,
+      savedSnapshot: { title: 'Hello', rawContent: 'Body updated' },
+      isOnline: true,
+    });
+    assert.equal(state.status, 'synced');
+    assert.equal(isDocumentSynced(state), true);
+  });
+
+  it('keeps state dirty if user edits while a save is in-flight (no stale overwrite)', () => {
+    let state = documentSyncReducer(createInitialDocumentSyncState('doc-1'), {
+      type: 'HYDRATE',
+      docId: 'doc-1',
+      title: 'Note',
+      rawContent: 'v1',
+      lastSaved: { title: 'Note', rawContent: 'v1' },
+      hasPendingLocalDraft: false,
+      isOnline: true,
+    });
+
+    state = documentSyncReducer(state, {
+      type: 'EDIT_CONTENT',
+      rawContent: 'v2',
+      isOnline: true,
+    });
+    const inFlightRev = state.revision;
+    state = documentSyncReducer(state, { type: 'SAVE_STARTED', revision: inFlightRev });
+
+    // User types v3 while v2 is still saving
+    state = documentSyncReducer(state, {
+      type: 'EDIT_CONTENT',
+      rawContent: 'v3',
+      isOnline: true,
+    });
+    assert.equal(state.status, 'saving');
+    assert.ok(state.revision > inFlightRev);
+
+    // v2 save resolves
+    state = documentSyncReducer(state, {
+      type: 'SAVE_SUCCEEDED',
+      revision: inFlightRev,
+      savedSnapshot: { title: 'Note', rawContent: 'v2' },
+      isOnline: true,
+    });
+    assert.equal(state.status, 'dirty');
+    assert.equal(state.rawContent, 'v3');
+    assert.equal(shouldScheduleAutosave(state), true);
+  });
+
+  it('transitions to error on online failure without scheduling an infinite autosave loop', () => {
+    let state = documentSyncReducer(createInitialDocumentSyncState('doc-1'), {
+      type: 'HYDRATE',
+      docId: 'doc-1',
+      title: 'Note',
+      rawContent: 'v1',
+      lastSaved: { title: 'Note', rawContent: 'v1' },
+      hasPendingLocalDraft: false,
+      isOnline: true,
+    });
+    state = documentSyncReducer(state, {
+      type: 'EDIT_CONTENT',
+      rawContent: 'v2',
+      isOnline: true,
+    });
+    state = documentSyncReducer(state, { type: 'SAVE_STARTED', revision: state.revision });
+    state = documentSyncReducer(state, {
+      type: 'SAVE_FAILED',
+      revision: state.revision,
+      message: 'Network error',
+      isOnline: true,
+    });
+
+    assert.equal(state.status, 'error');
+    assert.equal(shouldScheduleAutosave(state), false);
+    assert.equal(state.errorMessage, 'Network error');
+  });
+
+  it('transitions offline_dirty -> dirty when connectivity returns', () => {
+    let state = documentSyncReducer(createInitialDocumentSyncState('doc-1'), {
+      type: 'HYDRATE',
+      docId: 'doc-1',
+      title: 'Note',
+      rawContent: 'v1',
+      lastSaved: { title: 'Note', rawContent: 'v1' },
+      hasPendingLocalDraft: false,
+      isOnline: false,
+    });
+    state = documentSyncReducer(state, {
+      type: 'EDIT_CONTENT',
+      rawContent: 'v2',
+      isOnline: false,
+    });
+    assert.equal(state.status, 'offline_dirty');
+    assert.equal(shouldScheduleAutosave(state), false);
+
+    state = documentSyncReducer(state, {
+      type: 'CONNECTIVITY_CHANGED',
+      isOnline: true,
+    });
+    assert.equal(state.status, 'dirty');
+    assert.equal(shouldScheduleAutosave(state), true);
+  });
+});
+
+describe('shareModalReducer', () => {
+  const sampleShare = {
+    documentId: 'doc-1',
+    shareToken: 'abcdefghijklmnopqrstuvwxyz123456',
+    isActive: true,
+    allowDownload: false,
+    expiresAt: null,
+    createdAt: '2026-01-01T00:00:00.000Z',
+    updatedAt: '2026-01-01T00:00:00.000Z',
+  };
+
+  it('prevents rotate confirmation while private and manages shared substate cleanly', () => {
+    let state = createInitialShareModalState();
+    assert.equal(state.status, 'loading');
+
+    state = shareModalReducer(state, { type: 'LOAD_SUCCESS', shareInfo: null });
+    assert.equal(state.status, 'private');
+
+    // Requesting rotate while private is a no-op
+    state = shareModalReducer(state, { type: 'REQUEST_ROTATE_CONFIRM' });
+    assert.equal(state.status, 'private');
+
+    state = shareModalReducer(state, { type: 'MUTATION_START' });
+    assert.equal(state.status, 'private');
+    if (state.status === 'private') {
+      assert.equal(state.isMutating, true);
+    }
+
+    state = shareModalReducer(state, { type: 'SHARE_ENABLED', shareInfo: sampleShare });
+    assert.equal(state.status, 'shared');
+
+    state = shareModalReducer(state, { type: 'REQUEST_ROTATE_CONFIRM' });
+    assert.equal(state.status, 'shared');
+    if (state.status === 'shared') {
+      assert.equal(state.substate, 'confirming_rotate');
+    }
+
+    state = shareModalReducer(state, { type: 'SHARE_REVOKED' });
+    assert.equal(state.status, 'private');
+  });
+});
+
+describe('sidebarInteractionReducer', () => {
+  it('enforces mutual exclusion across rename, delete, create, move, and drag', () => {
+    let state = INITIAL_SIDEBAR_INTERACTION_STATE;
+
+    state = sidebarInteractionReducer(state, {
+      type: 'START_RENAME_DOC',
+      docId: 'd1',
+      currentTitle: 'Old',
+    });
+    assert.equal(state.kind, 'renaming_doc');
+
+    // Starting delete on another folder automatically cancels doc rename
+    state = sidebarInteractionReducer(state, {
+      type: 'START_DELETE_FOLDER',
+      folderId: 'f1',
+    });
+    assert.equal(state.kind, 'confirming_delete_folder');
+
+    // Starting drag cancels delete confirmation
+    state = sidebarInteractionReducer(state, {
+      type: 'DRAG_START',
+      item: { type: 'doc', id: 'd1', currentFolderId: null },
+    });
+    assert.equal(state.kind, 'dragging');
+
+    state = sidebarInteractionReducer(state, { type: 'DRAG_OVER', target: 'f1' });
+    if (state.kind === 'dragging') {
+      assert.equal(state.overTarget, 'f1');
+    }
+
+    state = sidebarInteractionReducer(state, { type: 'DRAG_END' });
+    assert.equal(state.kind, 'idle');
+  });
+});
+
+describe('authFormReducer', () => {
+  it('ignores mode switch while submitting and clears error on mode switch', () => {
+    let state = INITIAL_AUTH_FORM_STATE;
+    state = authFormReducer(state, { type: 'SUBMIT_START' });
+    state = authFormReducer(state, { type: 'SWITCH_MODE', mode: 'signup' });
+    assert.equal(state.mode, 'signin');
+
+    state = authFormReducer(state, { type: 'SUBMIT_ERROR', message: 'Bad credentials' });
+    assert.equal(state.submission.status, 'error');
+
+    state = authFormReducer(state, { type: 'SWITCH_MODE', mode: 'signup' });
+    assert.equal(state.mode, 'signup');
+    assert.equal(state.submission.status, 'idle');
+  });
+});
+
+describe('mermaidRenderReducer, folderCreationReducer, clipboardReducer', () => {
+  it('distinguishes empty from rendering in mermaidRenderReducer', () => {
+    let state = INITIAL_MERMAID_RENDER_STATE;
+    assert.equal(state.status, 'empty');
+
+    state = mermaidRenderReducer(state, { type: 'RENDER_START' });
+    assert.equal(state.status, 'rendering');
+
+    state = mermaidRenderReducer(state, { type: 'RENDER_SUCCESS', svg: '<svg />' });
+    assert.equal(state.status, 'rendered');
+
+    state = mermaidRenderReducer(state, { type: 'RESET_EMPTY' });
+    assert.equal(state.status, 'empty');
+  });
+
+  it('prevents double submission in folderCreationReducer', () => {
+    let state = folderCreationReducer(INITIAL_FOLDER_CREATION_STATE, { type: 'OPEN' });
+    state = folderCreationReducer(state, { type: 'CHANGE_NAME', name: 'Work' });
+    state = folderCreationReducer(state, { type: 'SUBMIT_START' });
+    assert.equal(state.status, 'submitting');
+
+    // Toggle/cancel ignored while submitting
+    state = folderCreationReducer(state, { type: 'CANCEL' });
+    assert.equal(state.status, 'submitting');
+
+    state = folderCreationReducer(state, { type: 'SUBMIT_SUCCESS' });
+    assert.equal(state.status, 'closed');
+  });
+
+  it('transitions clipboardReducer cleanly', () => {
+    let state = clipboardReducer(INITIAL_CLIPBOARD_STATE, { type: 'COPY_SUCCESS' });
+    assert.equal(state.status, 'copied');
+    state = clipboardReducer(state, { type: 'RESET' });
+    assert.equal(state.status, 'idle');
+  });
+});

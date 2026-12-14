@@ -11,7 +11,7 @@ import {
   PenLine,
   Quote,
 } from 'lucide-react';
-import type { CursorPosition, ThemeMode, ViewMode } from '../shared/types';
+import type { CursorPosition, ThemeMode, ViewMode } from '../domain/entities/ui';
 import {
   CodeMirrorEditor,
   type CodeMirrorEditorHandle,
