@@ -21,7 +21,7 @@
   --color-text-primary-dark: #f8fafc;
   --color-text-secondary-dark: #94a3b8;
 
-  /* Brand / Action Colors (Cloudflare / Developer aesthetic) */
+  /* Brand / Action Colors */
   --color-brand-500: #f48120;
   --color-brand-600: #e06d12;
   --color-accent-blue: #0051c3;
@@ -37,6 +37,7 @@
 }
 
 @layer base {
+
   html,
   body {
     font-family: var(--font-sans);
