@@ -129,11 +129,15 @@ export function createShareUseCases(deps: ShareUseCaseDeps) {
         input.documentId,
         userId,
       );
+      const nowIso = clock.nowIso();
       if (!existing) {
         throw new Error('Public sharing is not active for this document.');
       }
+      if (isShareExpired(existing.expiresAt, nowIso)) {
+        await shareRepo.deleteByIdForUser(existing.id, userId);
+        throw new Error('Public sharing is not active for this document.');
+      }
 
-      const nowIso = clock.nowIso();
       const expiresAt = computeShareExpiresAt(input.expiry, clock.nowMs());
 
       await shareRepo.updateExpiry({
@@ -164,11 +168,15 @@ export function createShareUseCases(deps: ShareUseCaseDeps) {
         input.documentId,
         userId,
       );
+      const nowIso = clock.nowIso();
       if (!existing) {
         throw new Error('Public sharing is not active for this document.');
       }
+      if (isShareExpired(existing.expiresAt, nowIso)) {
+        await shareRepo.deleteByIdForUser(existing.id, userId);
+        throw new Error('Public sharing is not active for this document.');
+      }
 
-      const nowIso = clock.nowIso();
       await shareRepo.updateAllowDownload({
         id: existing.id,
         userId,
@@ -194,11 +202,15 @@ export function createShareUseCases(deps: ShareUseCaseDeps) {
       await assertDocumentOwnership(documentId, userId);
 
       const existing = await shareRepo.findActiveByDocumentForUser(documentId, userId);
+      const nowIso = clock.nowIso();
       if (!existing) {
         throw new Error('Public sharing is not active for this document.');
       }
+      if (isShareExpired(existing.expiresAt, nowIso)) {
+        await shareRepo.deleteByIdForUser(existing.id, userId);
+        throw new Error('Public sharing is not active for this document.');
+      }
 
-      const nowIso = clock.nowIso();
       const nextToken = tokenGenerator.generateShareToken();
 
       await shareRepo.updateToken({

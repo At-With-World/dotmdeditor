@@ -2,6 +2,7 @@ import { createServerFn } from '@tanstack/react-start';
 import { z } from 'zod';
 import type { MarkdownDocument } from '../domain/entities/document';
 import type { UserSession } from '../domain/entities/user';
+import { MAX_SINGLE_FILE_BYTES } from '../domain/services/import-parser';
 import {
   getOptionalSession,
   requireSession,
@@ -37,10 +38,9 @@ export const getDocumentByIdFn = createServerFn({ method: 'GET' })
   });
 
 const createDocumentSchema = z.object({
-  id: z.string().min(1).optional(),
   folderId: z.string().min(1).nullable().optional(),
   title: z.string().min(1).max(200),
-  rawContent: z.string(),
+  rawContent: z.string().max(MAX_SINGLE_FILE_BYTES),
 });
 
 export const createDocumentFn = createServerFn({ method: 'POST' })
@@ -56,7 +56,7 @@ export const createDocumentFn = createServerFn({ method: 'POST' })
 const saveDocumentSchema = z.object({
   id: z.string().min(1),
   title: z.string().min(1).max(200),
-  rawContent: z.string(),
+  rawContent: z.string().max(MAX_SINGLE_FILE_BYTES),
 });
 
 export const saveDocumentFn = createServerFn({ method: 'POST' })

@@ -99,7 +99,7 @@ export function useDocumentSync({
   }, [docId, serverDoc]);
 
   const persistCurrentRevision = useCallback(
-    async (showToastOnSuccess: boolean) => {
+    async () => {
       if (!serverDoc) return;
 
       const snapshot = stateRef.current;
@@ -151,15 +151,11 @@ export function useDocumentSync({
           rawContent: targetContent,
           updatedAt: result.updatedAt,
         });
-
-        if (showToastOnSuccess) {
-          onToast('success', 'Saved');
-        }
       } catch (err: unknown) {
         const message =
           err instanceof Error
-            ? `Could not save online right now: ${err.message}`
-            : 'Could not save online right now. Your changes are kept on this device.';
+            ? `Could not sync: ${err.message}`
+            : 'Could not sync. Your edits are saved on this device.';
 
         dispatch({
           type: 'SAVE_FAILED',
@@ -183,7 +179,7 @@ export function useDocumentSync({
     dispatch({ type: 'CONNECTIVITY_CHANGED', isOnline });
 
     if (wasOffline && isOnline && stateRef.current.status === 'offline_dirty') {
-      void persistCurrentRevision(false);
+      void persistCurrentRevision();
     }
   }, [isOnline, persistCurrentRevision]);
 
@@ -192,7 +188,7 @@ export function useDocumentSync({
     if (!serverDoc || !shouldScheduleAutosave(state)) return;
 
     const timer = window.setTimeout(() => {
-      void persistCurrentRevision(false);
+      void persistCurrentRevision();
     }, autosaveDelayMs);
 
     return () => window.clearTimeout(timer);
@@ -215,7 +211,7 @@ export function useDocumentSync({
   }, []);
 
   const manualSave = useCallback(() => {
-    void persistCurrentRevision(true);
+    void persistCurrentRevision();
   }, [persistCurrentRevision]);
 
   return {

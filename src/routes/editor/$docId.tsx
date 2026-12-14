@@ -58,13 +58,12 @@ function EditorDocumentRoute() {
 
   const handleExportMarkdown = useCallback(() => {
     downloadMarkdownFile(state.title, state.rawContent);
-    pushToast('success', 'Note downloaded');
-  }, [pushToast, state.rawContent, state.title]);
+  }, [state.rawContent, state.title]);
 
   const isShared = sharedDocIds.has(docId);
 
   const handleOpenShare = useCallback(() => {
-    openShareModal(docId, state.title.trim() || 'Untitled Document');
+    openShareModal(docId, state.title.trim() || 'Untitled note');
   }, [docId, openShareModal, state.title]);
 
   // Register document controls in shared HeaderNav
@@ -117,14 +116,14 @@ function EditorDocumentRoute() {
               Note not found
             </h2>
             <p className="text-sm text-text-secondary-light dark:text-text-secondary-dark">
-              This note may have been removed or you may not have access to it.
+              This note may have been deleted, or you may not have access to it.
             </p>
           </div>
           <Link
             to="/editor"
             className="inline-flex items-center justify-center h-9 px-4 rounded-lg text-sm font-medium bg-text-primary-light dark:bg-text-primary-dark text-canvas-light dark:text-canvas-dark hover:opacity-90 transition-opacity"
           >
-            Back to documents
+            Back to notes
           </Link>
         </div>
       </div>

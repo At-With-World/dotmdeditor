@@ -7,8 +7,12 @@ import type { DocumentRepository } from '../../domain/repositories/document-repo
 import type { FolderRepository } from '../../domain/repositories/folder-repository';
 import type { Clock, IdGenerator } from '../../domain/repositories/ports';
 import {
+  isIgnoredArchivePath,
   MAX_IMPORT_DOCUMENTS,
+  MAX_IMPORT_FOLDER_DEPTH,
   MAX_IMPORT_FOLDERS,
+  MAX_SINGLE_FILE_BYTES,
+  MAX_TOTAL_UNCOMPRESSED_BYTES,
   normalizeArchivePath,
 } from '../../domain/services/import-parser.ts';
 import { parseFrontmatter } from '../../domain/services/markdown.ts';
@@ -71,6 +75,17 @@ export function createImportUseCases(deps: ImportUseCaseDeps) {
         throw new Error('Nothing to import.');
       }
 
+      let totalContentBytes = 0;
+      for (const docInput of input.documents) {
+        if (docInput.rawContent.length > MAX_SINGLE_FILE_BYTES) {
+          throw new Error('A document exceeds the maximum allowed size.');
+        }
+        totalContentBytes += docInput.rawContent.length;
+        if (totalContentBytes > MAX_TOTAL_UNCOMPRESSED_BYTES) {
+          throw new Error('Total import content exceeds the maximum allowed size.');
+        }
+      }
+
       const existingFolders = await folderRepo.listByUser(userId);
       const folderByKey = new Map<string, Folder>();
       for (const folder of existingFolders) {
@@ -83,12 +98,18 @@ export function createImportUseCases(deps: ImportUseCaseDeps) {
 
       const ensureFolderPath = async (rawPath: string): Promise<string | null> => {
         const normalized = normalizeArchivePath(rawPath);
-        if (!normalized) return targetFolderId;
+        if (!normalized || isIgnoredArchivePath(normalized)) return targetFolderId;
 
         const cached = pathToFolderId.get(normalized);
         if (cached) return cached;
 
         const segments = normalized.split('/').filter(Boolean);
+        if (segments.length > MAX_IMPORT_FOLDER_DEPTH) {
+          throw new Error(
+            `Folder nesting depth exceeds the maximum of ${MAX_IMPORT_FOLDER_DEPTH} levels.`,
+          );
+        }
+
         let currentParentId: string | null = targetFolderId;
         let accumulatedPath = '';
 
@@ -111,6 +132,12 @@ export function createImportUseCases(deps: ImportUseCaseDeps) {
             currentParentId = existingFolder.id;
             reusedFolderCount += 1;
             continue;
+          }
+
+          if (createdFolders.length >= MAX_IMPORT_FOLDERS) {
+            throw new Error(
+              `Cannot import more than ${MAX_IMPORT_FOLDERS} folders at once.`,
+            );
           }
 
           const now = clock.nowIso();

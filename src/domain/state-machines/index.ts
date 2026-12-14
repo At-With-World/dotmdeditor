@@ -5,3 +5,4 @@ export * from './auth-form.machine';
 export * from './mermaid-render.machine';
 export * from './clipboard.machine';
 export * from './folder-creation.machine';
+export * from './action-feedback.machine';

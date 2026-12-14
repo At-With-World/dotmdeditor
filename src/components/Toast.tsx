@@ -21,7 +21,7 @@ export const ToastContainer: React.FC<ToastContainerProps> = ({
         <div
           key={toast.id}
           role="alert"
-          className={`pointer-events-auto flex items-start gap-2.5 px-3.5 py-3 rounded-xl border text-xs shadow-[0_8px_24px_rgba(28,25,22,0.08)] dark:shadow-none ${
+          className={`group relative overflow-hidden pointer-events-auto flex items-start gap-2.5 px-3.5 py-3 rounded-xl border text-xs shadow-[0_8px_24px_rgba(28,25,22,0.08)] dark:shadow-none micro-toast-in ${
             toast.type === 'error'
               ? 'border-error/30 bg-surface-light dark:bg-surface-dark text-text-primary-light dark:text-text-primary-dark'
               : 'border-border-light dark:border-border-dark bg-surface-light dark:bg-surface-dark text-text-primary-light dark:text-text-primary-dark'
@@ -42,11 +42,19 @@ export const ToastContainer: React.FC<ToastContainerProps> = ({
           <button
             type="button"
             onClick={() => onDismiss(toast.id)}
-            className="p-0.5 rounded text-text-muted-light dark:text-text-muted-dark hover:text-text-primary-light dark:hover:text-text-primary-dark transition-colors duration-150 cursor-pointer"
+            className="p-0.5 rounded text-text-muted-light dark:text-text-muted-dark hover:text-text-primary-light dark:hover:text-text-primary-dark micro-press cursor-pointer"
             aria-label="Close"
           >
             <X className="w-3.5 h-3.5" strokeWidth={1.5} />
           </button>
+          <span
+            aria-hidden="true"
+            className={`absolute bottom-0 left-0 right-0 h-[2px] micro-toast-progress ${
+              toast.type === 'error'
+                ? 'bg-error/50'
+                : 'bg-success/50'
+            }`}
+          />
         </div>
       ))}
     </div>

@@ -4,6 +4,7 @@ import type { ImportWorkspaceResult } from '../application/imports/import.use-ca
 import {
   MAX_IMPORT_DOCUMENTS,
   MAX_IMPORT_FOLDERS,
+  MAX_SINGLE_FILE_BYTES,
 } from '../domain/services/import-parser';
 import { requireSession } from '../infrastructure/auth/session-provider';
 import { createServerContainer } from './container';
@@ -18,7 +19,7 @@ const importWorkspaceSchema = z.object({
       z.object({
         folderPath: z.string().min(1).max(1000).nullable(),
         title: z.string().min(1).max(200),
-        rawContent: z.string(),
+        rawContent: z.string().max(MAX_SINGLE_FILE_BYTES),
       }),
     )
     .max(MAX_IMPORT_DOCUMENTS),

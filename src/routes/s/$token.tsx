@@ -7,16 +7,16 @@ import {
   Download,
   Feather,
   FileLock2,
-  Moon,
-  Sun,
 } from 'lucide-react';
 import { MarkdownPreview } from '../../components/MarkdownPreview';
+import { ThemeToggleButton } from '../../components/ThemeToggleButton';
 import {
   countWords,
   estimateReadingMinutes,
   formatRelativeTime,
 } from '../../domain/services/markdown';
 import { downloadMarkdownFile } from '../../infrastructure/browser/file-download';
+import { useActionFeedback } from '../../lib/use-action-feedback';
 import { useClipboardCopy } from '../../lib/use-clipboard';
 import { useTheme } from '../../lib/use-theme';
 import { getPublicDocumentByTokenFn } from '../../server/share.functions';
@@ -57,6 +57,7 @@ function PublicSharedDocumentPage() {
   const { document } = Route.useLoaderData();
   const { theme, toggleTheme } = useTheme();
   const { copied, copy } = useClipboardCopy();
+  const downloadFeedback = useActionFeedback(1800);
 
   const wordCount = useMemo(
     () => (document ? countWords(document.rawContent) : 0),
@@ -80,18 +81,7 @@ function PublicSharedDocumentPage() {
             />
             <span className="font-medium text-sm">dotmdeditor</span>
           </Link>
-          <button
-            type="button"
-            onClick={toggleTheme}
-            className="h-8 w-8 inline-flex items-center justify-center rounded-lg hover:bg-surface-muted-light dark:hover:bg-surface-muted-dark text-text-secondary-light dark:text-text-secondary-dark transition-colors duration-150 cursor-pointer"
-            aria-label={theme === 'dark' ? 'Switch to light theme' : 'Switch to dark theme'}
-          >
-            {theme === 'dark' ? (
-              <Sun className="w-4 h-4" strokeWidth={1.5} />
-            ) : (
-              <Moon className="w-4 h-4" strokeWidth={1.5} />
-            )}
-          </button>
+          <ThemeToggleButton theme={theme} onToggle={toggleTheme} size="sm" />
         </header>
 
         <main className="flex-1 flex items-center justify-center p-6">
@@ -104,7 +94,7 @@ function PublicSharedDocumentPage() {
                 Note unavailable
               </h1>
               <p className="text-sm text-text-secondary-light dark:text-text-secondary-dark">
-                This shared link may have expired or been turned off by the author.
+                This link may have expired, or the author turned off sharing.
               </p>
             </div>
             <Link
@@ -146,13 +136,17 @@ function PublicSharedDocumentPage() {
           <button
             type="button"
             onClick={() => void handleCopyUrl()}
-            className="h-8 inline-flex items-center gap-1.5 px-3 rounded-lg text-xs font-medium border border-border-light dark:border-border-dark bg-surface-light dark:bg-surface-dark hover:bg-surface-muted-light dark:hover:bg-surface-muted-dark text-text-primary-light dark:text-text-primary-dark transition-colors duration-150 cursor-pointer"
+            className={`h-8 inline-flex items-center gap-1.5 px-3 rounded-lg text-xs font-medium border micro-press cursor-pointer ${
+              copied
+                ? 'border-success/40 bg-emerald-500/10 text-success'
+                : 'border-border-light dark:border-border-dark bg-surface-light dark:bg-surface-dark hover:bg-surface-muted-light dark:hover:bg-surface-muted-dark text-text-primary-light dark:text-text-primary-dark'
+            }`}
             title="Copy link"
           >
             {copied ? (
               <>
-                <Check className="w-3.5 h-3.5 text-success" strokeWidth={1.5} />
-                <span className="hidden sm:inline text-success">Copied</span>
+                <Check className="w-3.5 h-3.5 micro-check-draw" strokeWidth={2} />
+                <span className="hidden sm:inline">Copied</span>
               </>
             ) : (
               <>
@@ -165,28 +159,36 @@ function PublicSharedDocumentPage() {
           {document.allowDownload && (
             <button
               type="button"
-              onClick={() => downloadMarkdownFile(document.title, document.rawContent)}
-              className="h-8 inline-flex items-center gap-1.5 px-3 rounded-lg text-xs font-medium border border-border-light dark:border-border-dark bg-surface-light dark:bg-surface-dark hover:bg-surface-muted-light dark:hover:bg-surface-muted-dark text-text-primary-light dark:text-text-primary-dark transition-colors duration-150 cursor-pointer"
+              onClick={() => {
+                downloadMarkdownFile(document.title, document.rawContent);
+                downloadFeedback.confirm();
+              }}
+              className={`h-8 inline-flex items-center gap-1.5 px-3 rounded-lg text-xs font-medium border micro-press cursor-pointer ${
+                downloadFeedback.isConfirmed
+                  ? 'border-success/40 bg-emerald-500/10 text-success'
+                  : 'border-border-light dark:border-border-dark bg-surface-light dark:bg-surface-dark hover:bg-surface-muted-light dark:hover:bg-surface-muted-dark text-text-primary-light dark:text-text-primary-dark'
+              }`}
               title="Download note"
             >
-              <Download className="w-3.5 h-3.5" strokeWidth={1.5} />
-              <span className="hidden sm:inline">Download</span>
+              {downloadFeedback.isConfirmed ? (
+                <>
+                  <Check
+                    key={`shared-dl-${downloadFeedback.cycle}`}
+                    className="w-3.5 h-3.5 micro-check-draw"
+                    strokeWidth={2}
+                  />
+                  <span className="hidden sm:inline">Downloaded</span>
+                </>
+              ) : (
+                <>
+                  <Download className="w-3.5 h-3.5" strokeWidth={1.5} />
+                  <span className="hidden sm:inline">Download</span>
+                </>
+              )}
             </button>
           )}
 
-          <button
-            type="button"
-            onClick={toggleTheme}
-            className="h-8 w-8 inline-flex items-center justify-center rounded-lg hover:bg-surface-muted-light dark:hover:bg-surface-muted-dark text-text-secondary-light dark:text-text-secondary-dark transition-colors duration-150 cursor-pointer"
-            aria-label={theme === 'dark' ? 'Switch to light theme' : 'Switch to dark theme'}
-            title={theme === 'dark' ? 'Light theme' : 'Dark theme'}
-          >
-            {theme === 'dark' ? (
-              <Sun className="w-4 h-4" strokeWidth={1.5} />
-            ) : (
-              <Moon className="w-4 h-4" strokeWidth={1.5} />
-            )}
-          </button>
+          <ThemeToggleButton theme={theme} onToggle={toggleTheme} size="sm" />
         </div>
       </header>
 

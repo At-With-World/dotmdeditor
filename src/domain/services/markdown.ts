@@ -26,6 +26,9 @@ function toJsonValue(value: unknown): JsonValue {
   if (typeof value === 'object') {
     const result: Record<string, JsonValue> = {};
     for (const [k, v] of Object.entries(value as Record<string, unknown>)) {
+      if (k === '__proto__' || k === 'constructor' || k === 'prototype') {
+        continue;
+      }
       if (v !== undefined) {
         result[k] = toJsonValue(v);
       }
@@ -179,14 +182,15 @@ status: draft
 
 # ${title}
 
-Start writing here. Everything saves automatically as you type, and you can switch between writing and reading anytime using the bar above.
+Start typing. Changes save automatically as you write, even if you go offline.
 
-## Ideas to try
+## Quick tips
 
-- [x] Give this note a title at the top
-- [ ] Use the toolbar above to add headings, lists, or quotes
-- [ ] Switch to Read view when you want to review your draft
+- [x] Rename this note in the top bar
+- [ ] Use the toolbar for headings, lists, checklists, quotes, and links
+- [ ] Switch between Write, Split, and Read views in the upper right
+- [ ] Press Cmd/Ctrl+S to save manually, or Cmd/Ctrl+\\ to toggle the sidebar
 
-> Good writing starts with a quiet page.
+> Blockquotes, tables, math, and Mermaid diagrams render in Split and Read views.
 `;
 }

@@ -31,6 +31,10 @@ import {
   folderCreationReducer,
   INITIAL_FOLDER_CREATION_STATE,
 } from '../folder-creation.machine.ts';
+import {
+  actionFeedbackReducer,
+  INITIAL_ACTION_FEEDBACK_STATE,
+} from '../action-feedback.machine.ts';
 
 describe('documentSyncReducer', () => {
   it('hydrates cleanly and transitions through edit -> save -> synced', () => {
@@ -292,5 +296,27 @@ describe('mermaidRenderReducer, folderCreationReducer, clipboardReducer', () => 
     assert.equal(state.status, 'copied');
     state = clipboardReducer(state, { type: 'RESET' });
     assert.equal(state.status, 'idle');
+  });
+
+  it('increments cycle on repeated confirm and resets cleanly in actionFeedbackReducer', () => {
+    let state = INITIAL_ACTION_FEEDBACK_STATE;
+    assert.equal(state.status, 'idle');
+    assert.equal(state.cycle, 0);
+
+    // Resetting while already idle is a no-op returning same reference
+    assert.strictEqual(actionFeedbackReducer(state, { type: 'RESET' }), state);
+
+    state = actionFeedbackReducer(state, { type: 'CONFIRM' });
+    assert.equal(state.status, 'confirmed');
+    assert.equal(state.cycle, 1);
+
+    // Re-confirming increments cycle so animated checkmarks can replay cleanly
+    state = actionFeedbackReducer(state, { type: 'CONFIRM' });
+    assert.equal(state.status, 'confirmed');
+    assert.equal(state.cycle, 2);
+
+    state = actionFeedbackReducer(state, { type: 'RESET' });
+    assert.equal(state.status, 'idle');
+    assert.equal(state.cycle, 2);
   });
 });

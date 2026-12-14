@@ -14,11 +14,11 @@ export const Route = createRootRoute({
     meta: [
       { charSet: 'utf-8' },
       { name: 'viewport', content: 'width=device-width, initial-scale=1' },
-      { title: 'dotmdeditor: Calm writing space' },
+      { title: 'dotmdeditor | Markdown notes' },
       {
         name: 'description',
         content:
-          'Write, organize, and read your notes in one quiet space that saves automatically.',
+          'Write Markdown notes with live preview, nested folders, offline autosave, and read-only share links.',
       },
     ],
     links: [
@@ -65,14 +65,14 @@ function NotFoundPage() {
             Page not found
           </h1>
           <p className="text-sm text-text-secondary-light dark:text-text-secondary-dark">
-            This note or page may have been moved or removed.
+            This page may have been moved or deleted.
           </p>
         </div>
         <Link
           to="/editor"
           className="inline-flex items-center justify-center h-10 px-5 rounded-lg text-sm font-medium bg-text-primary-light dark:bg-text-primary-dark text-canvas-light dark:text-canvas-dark hover:opacity-90 active:scale-[0.98] transition-[opacity,transform] duration-150"
         >
-          Back to documents
+          Back to notes
         </Link>
       </div>
     </div>

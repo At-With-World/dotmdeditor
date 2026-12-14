@@ -3,10 +3,63 @@ import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import remarkMath from 'remark-math';
 import rehypeKatex from 'rehype-katex';
-import { AlertCircle } from 'lucide-react';
+import { AlertCircle, Check, Copy } from 'lucide-react';
 import { parseFrontmatter } from '../domain/services/markdown';
+import { useClipboardCopy } from '../lib/use-clipboard';
 import { MermaidDiagram } from './MermaidDiagram';
 import type { ThemeMode } from '../domain/entities/ui';
+
+interface CodeBlockProps {
+  readonly code: string;
+  readonly language?: string;
+  readonly className?: string;
+  readonly children: React.ReactNode;
+}
+
+const FencedCodeBlock: React.FC<CodeBlockProps> = ({
+  code,
+  language,
+  className,
+  children,
+}) => {
+  const { copied, copy } = useClipboardCopy(1800);
+
+  return (
+    <div className="group/code relative my-5 rounded-xl bg-canvas-dark text-text-primary-dark overflow-hidden border border-border-dark/60">
+      <div className="flex items-center justify-between px-3.5 py-2 border-b border-border-dark/70 bg-surface-dark/70 text-[11px] text-text-muted-dark select-none">
+        <span className="font-mono lowercase tracking-wide">
+          {language ?? 'code'}
+        </span>
+        <button
+          type="button"
+          onClick={() => void copy(code)}
+          className={`inline-flex items-center gap-1.5 px-2 py-1 rounded-md text-[11px] font-medium micro-press cursor-pointer transition-opacity duration-150 ${
+            copied
+              ? 'text-emerald-400 bg-emerald-500/10 opacity-100'
+              : 'text-text-secondary-dark hover:text-text-primary-dark hover:bg-surface-muted-dark opacity-75 sm:opacity-0 sm:group-hover/code:opacity-100 focus-visible:opacity-100'
+          }`}
+          aria-label={copied ? 'Code copied' : 'Copy code'}
+          title={copied ? 'Copied' : 'Copy code'}
+        >
+          {copied ? (
+            <>
+              <Check className="w-3.5 h-3.5 micro-check-draw" strokeWidth={2} />
+              <span>Copied</span>
+            </>
+          ) : (
+            <>
+              <Copy className="w-3.5 h-3.5" strokeWidth={1.5} />
+              <span>Copy</span>
+            </>
+          )}
+        </button>
+      </div>
+      <pre className="!my-0 !rounded-none !bg-transparent overflow-x-auto p-4 text-[13px] leading-relaxed">
+        <code className={className}>{children}</code>
+      </pre>
+    </div>
+  );
+};
 
 interface MarkdownPreviewProps {
   readonly rawContent: string;
@@ -84,8 +137,11 @@ export const MarkdownPreview: React.FC<MarkdownPreviewProps> = ({ rawContent, th
             remarkPlugins={[remarkGfm, remarkMath]}
             rehypePlugins={[rehypeKatex]}
             components={{
+              pre({ children }) {
+                return <>{children}</>;
+              },
               code({ className, children, ...props }) {
-                const match = /language-(\w+)/.exec(className ?? '');
+                const match = /language-([\w-]+)/.exec(className ?? '');
                 const language = match?.[1]?.toLowerCase();
                 const codeString = String(children).replace(/\n$/, '');
 
@@ -106,9 +162,13 @@ export const MarkdownPreview: React.FC<MarkdownPreviewProps> = ({ rawContent, th
                 }
 
                 return (
-                  <code className={className} {...props}>
+                  <FencedCodeBlock
+                    code={codeString}
+                    language={language}
+                    className={className}
+                  >
                     {children}
-                  </code>
+                  </FencedCodeBlock>
                 );
               },
             }}

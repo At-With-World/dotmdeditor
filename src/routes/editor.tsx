@@ -160,7 +160,7 @@ function EditorLayout() {
   const createNewDocument = useCallback(
     async (folderId: string | null = null) => {
       if (!isOnline) {
-        pushToast('error', 'You are offline. Reconnect to create a new note.');
+        pushToast('error', "You're offline. Reconnect to create a note.");
         return;
       }
       setIsCreating(true);
@@ -193,7 +193,7 @@ function EditorLayout() {
   const handleMoveDocument = useCallback(
     async (docId: string, folderId: string | null) => {
       if (!isOnline) {
-        pushToast('error', 'You are offline. Reconnect to move notes.');
+        pushToast('error', "You're offline. Reconnect to move notes.");
         return;
       }
       try {
@@ -207,8 +207,11 @@ function EditorLayout() {
         );
         const targetName = folderId
           ? folders.find((f) => f.id === folderId)?.name ?? 'folder'
-          : 'Root';
-        pushToast('success', `Moved note to "${targetName}"`);
+          : null;
+        pushToast(
+          'success',
+          targetName ? `Moved note to "${targetName}"` : 'Moved note to top level',
+        );
       } catch (err: unknown) {
         pushToast(
           'error',
@@ -222,7 +225,7 @@ function EditorLayout() {
   const createNewFolder = useCallback(
     async (name: string, parentId: string | null = null): Promise<Folder | null> => {
       if (!isOnline) {
-        pushToast('error', 'You are offline. Reconnect to create a folder.');
+        pushToast('error', "You're offline. Reconnect to create a folder.");
         return null;
       }
       try {
@@ -234,7 +237,7 @@ function EditorLayout() {
             a.name.localeCompare(b.name, undefined, { sensitivity: 'base' }),
           ),
         );
-        pushToast('success', `Folder "${created.name}" created`);
+        pushToast('success', `Created folder "${created.name}"`);
         return created;
       } catch (err: unknown) {
         pushToast(
@@ -250,7 +253,7 @@ function EditorLayout() {
   const handleRenameFolder = useCallback(
     async (folderId: string, newName: string) => {
       if (!isOnline) {
-        pushToast('error', 'You are offline. Reconnect to rename folders.');
+        pushToast('error', "You're offline. Reconnect to rename folders.");
         return;
       }
       try {
@@ -280,7 +283,7 @@ function EditorLayout() {
   const handleMoveFolder = useCallback(
     async (folderId: string, parentId: string | null) => {
       if (!isOnline) {
-        pushToast('error', 'You are offline. Reconnect to move folders.');
+        pushToast('error', "You're offline. Reconnect to move folders.");
         return;
       }
       try {
@@ -294,8 +297,11 @@ function EditorLayout() {
         );
         const targetName = parentId
           ? folders.find((f) => f.id === parentId)?.name ?? 'folder'
-          : 'Root';
-        pushToast('success', `Moved folder to "${targetName}"`);
+          : null;
+        pushToast(
+          'success',
+          targetName ? `Moved folder to "${targetName}"` : 'Moved folder to top level',
+        );
       } catch (err: unknown) {
         pushToast(
           'error',
@@ -309,7 +315,7 @@ function EditorLayout() {
   const handleDeleteFolder = useCallback(
     async (folderId: string) => {
       if (!isOnline) {
-        pushToast('error', 'You are offline. Reconnect to delete folders.');
+        pushToast('error', "You're offline. Reconnect to delete folders.");
         return;
       }
       try {
@@ -554,7 +560,7 @@ function EditorLayout() {
           <div className="shrink-0 px-4 py-2 bg-amber-50 dark:bg-amber-950/40 border-b border-warning/30 text-amber-800 dark:text-amber-300 text-xs flex items-center justify-center gap-2">
             <WifiOff className="w-4 h-4 shrink-0" strokeWidth={1.5} />
             <span>
-              You are offline. Changes stay on this device and will save once you reconnect.
+              You're offline. Edits are saved on this device and will sync when you reconnect.
             </span>
           </div>
         )}
@@ -673,7 +679,7 @@ function EditorErrorBoundary({ error, reset }: ErrorComponentProps) {
             to="/editor"
             className="h-9 px-4 inline-flex items-center rounded-lg text-sm font-medium border border-border-light dark:border-border-dark text-text-primary-light dark:text-text-primary-dark hover:bg-surface-muted-light dark:hover:bg-surface-muted-dark transition-colors"
           >
-            Back to documents
+            Back to notes
           </Link>
         </div>
       </div>

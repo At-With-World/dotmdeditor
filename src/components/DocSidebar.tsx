@@ -1,7 +1,6 @@
 import React, { useEffect, useMemo, useReducer, useState } from 'react';
 import {
   Check,
-  ChevronDown,
   ChevronRight,
   FilePlus,
   FileText,
@@ -275,7 +274,7 @@ export const DocSidebar: React.FC<DocSidebarProps> = ({
     return (
       <div
         style={{ paddingLeft: `${depth * 14 + 8}px` }}
-        className="h-9 flex items-center gap-1.5 pr-2 rounded-lg bg-surface-muted-light/70 dark:bg-surface-muted-dark/70 border border-brand-500/50"
+        className="h-9 flex items-center gap-1.5 pr-2 rounded-lg bg-surface-muted-light/70 dark:bg-surface-muted-dark/70 border border-brand-500/50 micro-slide-down"
       >
         <FolderIcon
           className="w-4 h-4 shrink-0 text-brand-500 dark:text-accent-soft"
@@ -345,12 +344,18 @@ export const DocSidebar: React.FC<DocSidebarProps> = ({
         }}
         onDragEnd={() => dispatch({ type: 'DRAG_END' })}
         style={{ paddingLeft: `${depth * 14 + 8}px` }}
-        className={`group h-9 flex items-center justify-between gap-1.5 pr-2 rounded-lg text-sm transition-colors duration-150 ${
+        className={`relative group h-9 flex items-center justify-between gap-1.5 pr-2 rounded-lg text-sm transition-[background-color,color,opacity] duration-150 ${
           isActive
             ? 'bg-surface-muted-light dark:bg-surface-muted-dark text-text-primary-light dark:text-text-primary-dark font-medium'
             : 'text-text-secondary-light dark:text-text-secondary-dark hover:bg-surface-muted-light/60 dark:hover:bg-surface-muted-dark/60 hover:text-text-primary-light dark:hover:text-text-primary-dark'
         } ${dragItem?.type === 'doc' && dragItem.id === doc.id ? 'opacity-50' : ''}`}
       >
+        {isActive && !isEditing && !isConfirmingDelete && (
+          <span
+            aria-hidden="true"
+            className="absolute left-0.5 top-1/2 -translate-y-1/2 w-0.5 h-4 rounded-full bg-brand-500 dark:bg-accent-soft micro-pop"
+          />
+        )}
         {isEditing ? (
           <div className="flex items-center gap-1 flex-1 min-w-0">
             <input
@@ -387,7 +392,7 @@ export const DocSidebar: React.FC<DocSidebarProps> = ({
             </button>
           </div>
         ) : isConfirmingDelete ? (
-          <div className="flex items-center justify-between gap-2 flex-1 min-w-0 text-xs">
+          <div className="flex items-center justify-between gap-2 flex-1 min-w-0 text-xs micro-slide-down">
             <span className="text-error font-medium truncate">Delete note?</span>
             <div className="flex items-center gap-1 shrink-0">
               <button
@@ -396,14 +401,14 @@ export const DocSidebar: React.FC<DocSidebarProps> = ({
                   dispatch({ type: 'CANCEL' });
                   void onDeleteDocument(doc.id);
                 }}
-                className="px-2 py-0.5 rounded bg-error text-white font-medium hover:opacity-90 cursor-pointer"
+                className="px-2 py-0.5 rounded bg-error text-white font-medium hover:opacity-90 micro-press cursor-pointer"
               >
                 Delete
               </button>
               <button
                 type="button"
                 onClick={() => dispatch({ type: 'CANCEL' })}
-                className="px-1.5 py-0.5 rounded text-text-secondary-light dark:text-text-secondary-dark hover:bg-canvas-light dark:hover:bg-canvas-dark cursor-pointer"
+                className="px-1.5 py-0.5 rounded text-text-secondary-light dark:text-text-secondary-dark hover:bg-canvas-light dark:hover:bg-canvas-dark micro-press cursor-pointer"
               >
                 Cancel
               </button>
@@ -428,18 +433,18 @@ export const DocSidebar: React.FC<DocSidebarProps> = ({
               {sharedDocIds?.has(doc.id) && (
                 <Globe
                   className="w-3.5 h-3.5 text-success shrink-0"
-                  aria-label="Publicly shared"
+                  aria-label="Shared via link"
                 />
               )}
               {isDirty && (
                 <span
-                  className="w-1.5 h-1.5 rounded-full bg-brand-500 dark:bg-accent-soft shrink-0"
+                  className="w-1.5 h-1.5 rounded-full bg-brand-500 dark:bg-accent-soft shrink-0 micro-ink-pulse"
                   title="Unsaved changes"
                 />
               )}
             </button>
 
-            <div className="hidden group-hover:flex group-focus-within:flex items-center gap-0.5 shrink-0">
+            <div className="flex items-center gap-0.5 shrink-0 opacity-0 pointer-events-none group-hover:opacity-100 group-hover:pointer-events-auto group-focus-within:opacity-100 group-focus-within:pointer-events-auto transition-opacity duration-150">
               <button
                 type="button"
                 onClick={() =>
@@ -538,9 +543,9 @@ export const DocSidebar: React.FC<DocSidebarProps> = ({
           }}
           onDrop={(e) => void handleDropOnFolder(e, folder.id)}
           style={{ paddingLeft: `${depth * 14 + 6}px` }}
-          className={`group h-9 flex items-center justify-between gap-1 pr-1.5 rounded-lg text-sm transition-colors duration-150 ${
+          className={`group h-9 flex items-center justify-between gap-1 pr-1.5 rounded-lg text-sm transition-[background-color,color,box-shadow,transform,opacity] duration-150 ${
             isDropTarget
-              ? 'bg-brand-500/15 ring-1 ring-brand-500 text-text-primary-light dark:text-text-primary-dark'
+              ? 'bg-brand-500/15 ring-1 ring-brand-500 text-text-primary-light dark:text-text-primary-dark scale-[1.01]'
               : 'text-text-secondary-light dark:text-text-secondary-dark hover:bg-surface-muted-light/60 dark:hover:bg-surface-muted-dark/60 hover:text-text-primary-light dark:hover:text-text-primary-dark'
           } ${dragItem?.type === 'folder' && dragItem.id === folder.id ? 'opacity-50' : ''}`}
         >
@@ -580,7 +585,7 @@ export const DocSidebar: React.FC<DocSidebarProps> = ({
               </button>
             </div>
           ) : isConfirmingDelete ? (
-            <div className="flex items-center justify-between gap-1.5 flex-1 min-w-0 text-xs">
+            <div className="flex items-center justify-between gap-1.5 flex-1 min-w-0 text-xs micro-slide-down">
               <span className="text-error font-medium truncate">Delete folder?</span>
               <div className="flex items-center gap-1 shrink-0">
                 <button
@@ -589,14 +594,14 @@ export const DocSidebar: React.FC<DocSidebarProps> = ({
                     dispatch({ type: 'CANCEL' });
                     void onDeleteFolder(folder.id);
                   }}
-                  className="px-2 py-0.5 rounded bg-error text-white font-medium hover:opacity-90 cursor-pointer"
+                  className="px-2 py-0.5 rounded bg-error text-white font-medium hover:opacity-90 micro-press cursor-pointer"
                 >
                   Delete
                 </button>
                 <button
                   type="button"
                   onClick={() => dispatch({ type: 'CANCEL' })}
-                  className="px-1.5 py-0.5 rounded text-text-secondary-light dark:text-text-secondary-dark hover:bg-canvas-light dark:hover:bg-canvas-dark cursor-pointer"
+                  className="px-1.5 py-0.5 rounded text-text-secondary-light dark:text-text-secondary-dark hover:bg-canvas-light dark:hover:bg-canvas-dark micro-press cursor-pointer"
                 >
                   Cancel
                 </button>
@@ -609,17 +614,12 @@ export const DocSidebar: React.FC<DocSidebarProps> = ({
                 onClick={() => toggleExpand(folder.id)}
                 className="flex items-center gap-1.5 flex-1 min-w-0 text-left cursor-pointer"
               >
-                {isExpanded ? (
-                  <ChevronDown
-                    className="w-3.5 h-3.5 shrink-0 text-text-muted-light dark:text-text-muted-dark"
-                    strokeWidth={1.5}
-                  />
-                ) : (
-                  <ChevronRight
-                    className="w-3.5 h-3.5 shrink-0 text-text-muted-light dark:text-text-muted-dark"
-                    strokeWidth={1.5}
-                  />
-                )}
+                <ChevronRight
+                  className={`w-3.5 h-3.5 shrink-0 text-text-muted-light dark:text-text-muted-dark transition-transform duration-200 ease-[var(--ease-calm)] ${
+                    isExpanded ? 'rotate-90' : 'rotate-0'
+                  }`}
+                  strokeWidth={1.5}
+                />
                 {isExpanded ? (
                   <FolderOpen
                     className="w-4 h-4 shrink-0 text-amber-600 dark:text-amber-400"
@@ -722,7 +722,7 @@ export const DocSidebar: React.FC<DocSidebarProps> = ({
         </div>
 
         {isExpanded && (
-          <div className="space-y-0.5">
+          <div className="space-y-0.5 micro-slide-down">
             {isCreatingChildFolder && renderCreateFolderInput(depth + 1)}
             {children.map((child) => renderFolderNode(child, depth + 1))}
             {folderDocs.map((doc) => renderDocumentRow(doc, depth + 1))}
@@ -752,7 +752,7 @@ export const DocSidebar: React.FC<DocSidebarProps> = ({
       <div
         onClick={onCloseMobile}
         aria-hidden="true"
-        className="md:hidden fixed inset-0 top-14 bg-black/30 z-20"
+        className="md:hidden fixed inset-0 top-14 bg-black/30 z-20 micro-backdrop-in"
       />
 
       <aside
@@ -768,13 +768,13 @@ export const DocSidebar: React.FC<DocSidebarProps> = ({
               className="flex-1 h-9 flex items-center justify-center gap-2 px-3 rounded-lg text-sm font-medium bg-text-primary-light dark:bg-text-primary-dark text-canvas-light dark:text-canvas-dark hover:opacity-90 active:scale-[0.98] transition-[opacity,transform] duration-150 disabled:opacity-50 cursor-pointer"
             >
               <Plus className="w-4 h-4" strokeWidth={1.5} />
-              <span>{isCreating ? 'Creating' : 'New note'}</span>
+              <span>{isCreating ? 'Creating...' : 'New note'}</span>
             </button>
 
             <button
               type="button"
               onClick={() => startCreateFolder(null)}
-              className="h-9 w-9 shrink-0 flex items-center justify-center rounded-lg border border-border-light dark:border-border-dark bg-canvas-light dark:bg-canvas-dark hover:bg-surface-muted-light dark:hover:bg-surface-muted-dark text-text-primary-light dark:text-text-primary-dark transition-colors duration-150 cursor-pointer"
+              className="h-9 w-9 shrink-0 flex items-center justify-center rounded-lg border border-border-light dark:border-border-dark bg-canvas-light dark:bg-canvas-dark hover:bg-surface-muted-light dark:hover:bg-surface-muted-dark text-text-primary-light dark:text-text-primary-dark micro-press cursor-pointer"
               title="New folder"
               aria-label="New folder"
             >
@@ -784,7 +784,7 @@ export const DocSidebar: React.FC<DocSidebarProps> = ({
             <button
               type="button"
               onClick={() => onOpenImport(null)}
-              className="h-9 w-9 shrink-0 flex items-center justify-center rounded-lg border border-border-light dark:border-border-dark bg-canvas-light dark:bg-canvas-dark hover:bg-surface-muted-light dark:hover:bg-surface-muted-dark text-text-primary-light dark:text-text-primary-dark transition-colors duration-150 cursor-pointer"
+              className="h-9 w-9 shrink-0 flex items-center justify-center rounded-lg border border-border-light dark:border-border-dark bg-canvas-light dark:bg-canvas-dark hover:bg-surface-muted-light dark:hover:bg-surface-muted-dark text-text-primary-light dark:text-text-primary-dark micro-press cursor-pointer"
               title="Import .md or .zip"
               aria-label="Import markdown or zip"
             >
@@ -801,8 +801,8 @@ export const DocSidebar: React.FC<DocSidebarProps> = ({
               type="text"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="Search folders & notes"
-              aria-label="Search folders and notes"
+              placeholder="Search notes and folders"
+              aria-label="Search notes and folders"
               className="w-full h-9 pl-8 pr-8 rounded-lg text-sm bg-canvas-light dark:bg-canvas-dark border border-border-light dark:border-border-dark text-text-primary-light dark:text-text-primary-dark placeholder:text-text-muted-light dark:placeholder:text-text-muted-dark focus:outline-none focus:ring-2 focus:ring-brand-500/40 focus:border-brand-500 transition-colors duration-150"
             />
             {searchQuery && (
@@ -832,10 +832,10 @@ export const DocSidebar: React.FC<DocSidebarProps> = ({
           }`}
         >
           <div className="flex items-center justify-between px-2 mb-2 text-xs text-text-muted-light dark:text-text-muted-dark">
-            <span className="font-medium">Documents</span>
+            <span className="font-medium">Notes</span>
             {dragItem && canDropOnRoot() ? (
               <span className="text-[11px] font-medium text-brand-500 dark:text-accent-soft">
-                Drop for root
+                Move to top level
               </span>
             ) : (
               <span className="font-mono tabular-nums">{documents.length}</span>
@@ -869,7 +869,7 @@ export const DocSidebar: React.FC<DocSidebarProps> = ({
         {/* Resizable handle */}
         <div
           onMouseDown={startResize}
-          className="hidden md:block absolute top-0 right-0 w-1 h-full cursor-col-resize hover:bg-brand-500/40 transition-colors duration-150"
+          className="hidden md:block absolute top-0 right-0 w-1 h-full cursor-col-resize hover:bg-brand-500/40 active:bg-brand-500/75 transition-colors duration-150"
           title="Drag to resize"
         />
       </aside>
@@ -877,11 +877,11 @@ export const DocSidebar: React.FC<DocSidebarProps> = ({
       {/* Move to folder modal */}
       {moveModal && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4 micro-backdrop-in"
           onClick={() => dispatch({ type: 'CANCEL' })}
         >
           <div
-            className="w-full max-w-sm rounded-2xl border border-border-light dark:border-border-dark bg-surface-light dark:bg-surface-dark shadow-xl overflow-hidden"
+            className="w-full max-w-sm rounded-2xl border border-border-light dark:border-border-dark bg-surface-light dark:bg-surface-dark shadow-xl overflow-hidden micro-dialog-in"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="flex items-center justify-between px-4 py-3.5 border-b border-border-light dark:border-border-dark">
@@ -926,7 +926,7 @@ export const DocSidebar: React.FC<DocSidebarProps> = ({
                   className="w-4 h-4 text-text-muted-light dark:text-text-muted-dark shrink-0"
                   strokeWidth={1.5}
                 />
-                <span className="font-medium">Root (No folder)</span>
+                <span className="font-medium">Top level (no folder)</span>
               </button>
 
               {moveOptions.map((opt) => {
@@ -963,7 +963,7 @@ export const DocSidebar: React.FC<DocSidebarProps> = ({
 
               {moveOptions.length === 0 && (
                 <div className="px-3 py-4 text-center text-xs text-text-muted-light dark:text-text-muted-dark">
-                  No other folders available.
+                  No other folders yet.
                 </div>
               )}
             </div>

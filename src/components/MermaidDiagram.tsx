@@ -84,7 +84,7 @@ export const MermaidDiagram: React.FC<MermaidDiagramProps> = ({ chart, theme }) 
   if (state.status === 'rendering') {
     return (
       <div className="my-6 h-28 rounded-xl border border-border-light dark:border-border-dark bg-canvas-light dark:bg-canvas-dark flex items-center justify-center text-xs text-text-muted-light dark:text-text-muted-dark">
-        Drawing diagram
+        Drawing diagram...
       </div>
     );
   }

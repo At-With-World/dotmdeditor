@@ -3,6 +3,8 @@ import { DEFAULT_FOLDER_NAME } from '../entities/folder.ts';
 
 export const MAX_IMPORT_FOLDERS = 200;
 export const MAX_IMPORT_DOCUMENTS = 200;
+export const MAX_IMPORT_FOLDER_DEPTH = 20;
+export const MAX_ZIP_ENTRIES = 10_000;
 export const MAX_SINGLE_FILE_BYTES = 5 * 1024 * 1024;
 export const MAX_TOTAL_UNCOMPRESSED_BYTES = 25 * 1024 * 1024;
 
@@ -161,11 +163,15 @@ export function buildImportPlanFromEntries(
   };
 }
 
-async function inflateRaw(compressed: Uint8Array): Promise<Uint8Array> {
+async function inflateRaw(
+  compressed: Uint8Array,
+  maxBytes: number = MAX_SINGLE_FILE_BYTES,
+): Promise<Uint8Array> {
   if (typeof DecompressionStream === 'undefined') {
     throw new Error('This browser does not support ZIP decompression.');
   }
 
+  const effectiveLimit = Math.min(maxBytes, MAX_SINGLE_FILE_BYTES);
   const ds = new DecompressionStream('deflate-raw');
   const writer = ds.writable.getWriter();
   const copy = new Uint8Array(compressed.byteLength);
@@ -181,8 +187,11 @@ async function inflateRaw(compressed: Uint8Array): Promise<Uint8Array> {
     if (done) break;
     chunks.push(value);
     totalLength += value.byteLength;
-    if (totalLength > MAX_SINGLE_FILE_BYTES) {
+    if (totalLength > effectiveLimit) {
       await reader.cancel();
+      if (effectiveLimit < MAX_SINGLE_FILE_BYTES) {
+        throw new Error('Total uncompressed markdown content exceeds the 25 MB limit.');
+      }
       throw new Error('A file inside the ZIP archive exceeds the 5 MB limit.');
     }
   }
@@ -230,6 +239,9 @@ export async function parseZipArchive(
   }
 
   const totalEntries = view.getUint16(eocdOffset + 10, true);
+  if (totalEntries > MAX_ZIP_ENTRIES) {
+    throw new Error(`ZIP archive exceeds the maximum of ${MAX_ZIP_ENTRIES} entries.`);
+  }
   const centralDirOffset = view.getUint32(eocdOffset + 16, true);
   if (centralDirOffset >= bytes.byteLength) {
     throw new Error('Invalid or corrupted ZIP file.');
@@ -286,8 +298,12 @@ export async function parseZipArchive(
     if (uncompressedSize > MAX_SINGLE_FILE_BYTES) {
       throw new Error(`"${filename}" exceeds the 5 MB file size limit.`);
     }
-    totalUncompressedBytes += uncompressedSize;
-    if (totalUncompressedBytes > MAX_TOTAL_UNCOMPRESSED_BYTES) {
+    if (compressionMethod === 0 && compressedSize > MAX_SINGLE_FILE_BYTES) {
+      throw new Error(`"${filename}" exceeds the 5 MB file size limit.`);
+    }
+
+    const remainingBytes = MAX_TOTAL_UNCOMPRESSED_BYTES - totalUncompressedBytes;
+    if (remainingBytes < 0 || uncompressedSize > remainingBytes) {
       throw new Error('Total uncompressed markdown content exceeds the 25 MB limit.');
     }
 
@@ -311,13 +327,21 @@ export async function parseZipArchive(
     let uncompressedBytes: Uint8Array;
 
     if (compressionMethod === 0) {
+      if (compressedSlice.byteLength > remainingBytes) {
+        throw new Error('Total uncompressed markdown content exceeds the 25 MB limit.');
+      }
       uncompressedBytes = compressedSlice;
     } else if (compressionMethod === 8) {
-      uncompressedBytes = await inflateRaw(compressedSlice);
+      uncompressedBytes = await inflateRaw(compressedSlice, remainingBytes);
     } else {
       throw new Error(
         `Unsupported ZIP compression method (${compressionMethod}) for "${filename}".`,
       );
+    }
+
+    totalUncompressedBytes += uncompressedBytes.byteLength;
+    if (totalUncompressedBytes > MAX_TOTAL_UNCOMPRESSED_BYTES) {
+      throw new Error('Total uncompressed markdown content exceeds the 25 MB limit.');
     }
 
     const content = stripUtf8Bom(utf8Decoder.decode(uncompressedBytes));

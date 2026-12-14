@@ -1,6 +1,7 @@
 import React, { useReducer, useState } from 'react';
 import { createFileRoute, redirect, useNavigate } from '@tanstack/react-router';
-import { AlertCircle, Check, Feather, Loader2, Moon, Sun } from 'lucide-react';
+import { AlertCircle, Check, Feather, Loader2 } from 'lucide-react';
+import { ThemeToggleButton } from '../components/ThemeToggleButton';
 import {
   authFormReducer,
   INITIAL_AUTH_FORM_STATE,
@@ -47,7 +48,7 @@ function LoginPage() {
           dispatch({
             type: 'SUBMIT_ERROR',
             message:
-              result.error.message ?? 'Could not create your account. Please try again.',
+              result.error.message ?? 'Could not create your account. Try again.',
           });
           return;
         }
@@ -60,7 +61,7 @@ function LoginPage() {
           dispatch({
             type: 'SUBMIT_ERROR',
             message:
-              result.error.message ?? 'The email or password does not match our records.',
+              result.error.message ?? 'Incorrect email or password.',
           });
           return;
         }
@@ -72,7 +73,7 @@ function LoginPage() {
       dispatch({
         type: 'SUBMIT_ERROR',
         message:
-          err instanceof Error ? err.message : 'Something went wrong. Please try again.',
+          err instanceof Error ? err.message : 'Something went wrong. Try again.',
       });
     }
   };
@@ -88,18 +89,7 @@ function LoginPage() {
           <span className="font-medium text-base tracking-tight">dotmdeditor</span>
         </div>
 
-        <button
-          type="button"
-          onClick={toggleTheme}
-          className="h-9 w-9 inline-flex items-center justify-center rounded-lg hover:bg-surface-muted-light dark:hover:bg-surface-muted-dark text-text-secondary-light dark:text-text-secondary-dark transition-colors duration-150 cursor-pointer"
-          aria-label={theme === 'dark' ? 'Switch to light theme' : 'Switch to dark theme'}
-        >
-          {theme === 'dark' ? (
-            <Sun className="w-4 h-4" strokeWidth={1.5} />
-          ) : (
-            <Moon className="w-4 h-4" strokeWidth={1.5} />
-          )}
-        </button>
+        <ThemeToggleButton theme={theme} onToggle={toggleTheme} size="md" />
       </header>
 
       <main className="flex-1 flex items-center justify-center px-4 py-12 sm:px-8">
@@ -108,11 +98,12 @@ function LoginPage() {
           <div className="lg:col-span-7 space-y-8">
             <div className="space-y-3 max-w-lg">
               <h1 className="font-serif text-4xl sm:text-5xl font-medium tracking-[-0.02em] leading-[1.08] text-text-primary-light dark:text-text-primary-dark">
-                A quiet place to write and keep your notes
+                Your Markdown notes, saved offline and ready to share
               </h1>
               <p className="text-base text-text-secondary-light dark:text-text-secondary-dark leading-relaxed">
-                Draft long pieces, organize daily notes, and read them clearly on any screen.
-                Everything saves as you type, even when your connection drops.
+                Write with live preview, organize notes in nested folders, or import
+                existing .md and .zip files. Every edit saves as you type and syncs
+                when you reconnect.
               </p>
             </div>
 
@@ -174,19 +165,25 @@ function LoginPage() {
                 </h2>
                 <p className="text-sm text-text-secondary-light dark:text-text-secondary-dark">
                   {mode === 'signin'
-                    ? 'Open your saved notes and continue writing.'
+                    ? 'Open your saved notes and keep writing.'
                     : 'Start a private space for your notes and drafts.'}
                 </p>
               </div>
 
-              <div className="grid grid-cols-2 gap-1 p-1 rounded-xl bg-surface-muted-light dark:bg-canvas-dark">
+              <div className="relative grid grid-cols-2 p-1 rounded-xl bg-surface-muted-light dark:bg-canvas-dark">
+                <span
+                  aria-hidden="true"
+                  className={`pointer-events-none absolute top-1 bottom-1 left-1 w-[calc(50%-0.25rem)] rounded-lg bg-surface-light dark:bg-surface-muted-dark shadow-[0_1px_2px_rgba(0,0,0,0.06)] dark:shadow-none transition-transform duration-200 ease-[var(--ease-calm)] ${
+                    mode === 'signup' ? 'translate-x-full' : 'translate-x-0'
+                  }`}
+                />
                 <button
                   type="button"
                   disabled={isSubmitting}
                   onClick={() => dispatch({ type: 'SWITCH_MODE', mode: 'signin' })}
-                  className={`h-8 text-xs font-medium rounded-lg transition-colors duration-150 cursor-pointer disabled:opacity-50 ${
+                  className={`relative z-10 h-8 text-xs font-medium rounded-lg transition-colors duration-150 cursor-pointer disabled:opacity-50 ${
                     mode === 'signin'
-                      ? 'bg-surface-light dark:bg-surface-muted-dark text-text-primary-light dark:text-text-primary-dark shadow-[0_1px_2px_rgba(0,0,0,0.06)] dark:shadow-none'
+                      ? 'text-text-primary-light dark:text-text-primary-dark'
                       : 'text-text-secondary-light dark:text-text-secondary-dark hover:text-text-primary-light dark:hover:text-text-primary-dark'
                   }`}
                 >
@@ -196,9 +193,9 @@ function LoginPage() {
                   type="button"
                   disabled={isSubmitting}
                   onClick={() => dispatch({ type: 'SWITCH_MODE', mode: 'signup' })}
-                  className={`h-8 text-xs font-medium rounded-lg transition-colors duration-150 cursor-pointer disabled:opacity-50 ${
+                  className={`relative z-10 h-8 text-xs font-medium rounded-lg transition-colors duration-150 cursor-pointer disabled:opacity-50 ${
                     mode === 'signup'
-                      ? 'bg-surface-light dark:bg-surface-muted-dark text-text-primary-light dark:text-text-primary-dark shadow-[0_1px_2px_rgba(0,0,0,0.06)] dark:shadow-none'
+                      ? 'text-text-primary-light dark:text-text-primary-dark'
                       : 'text-text-secondary-light dark:text-text-secondary-dark hover:text-text-primary-light dark:hover:text-text-primary-dark'
                   }`}
                 >
@@ -209,7 +206,7 @@ function LoginPage() {
               {errorMessage && (
                 <div
                   role="alert"
-                  className="flex items-start gap-2.5 p-3 rounded-lg border border-error/30 bg-red-50/80 dark:bg-red-950/30 text-red-700 dark:text-red-300 text-xs leading-relaxed"
+                  className="flex items-start gap-2.5 p-3 rounded-lg border border-error/30 bg-red-50/80 dark:bg-red-950/30 text-red-700 dark:text-red-300 text-xs leading-relaxed micro-shake"
                 >
                   <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" strokeWidth={1.5} />
                   <span>{errorMessage}</span>
@@ -218,7 +215,7 @@ function LoginPage() {
 
               <form onSubmit={(e) => void handleSubmit(e)} className="space-y-4">
                 {mode === 'signup' && (
-                  <div className="space-y-1.5">
+                  <div className="space-y-1.5 micro-slide-down">
                     <label
                       htmlFor="name"
                       className="block text-xs font-medium text-text-secondary-light dark:text-text-secondary-dark"
@@ -284,7 +281,15 @@ function LoginPage() {
                   {isSubmitting && (
                     <Loader2 className="w-4 h-4 animate-spin" strokeWidth={1.5} />
                   )}
-                  <span>{mode === 'signin' ? 'Sign in' : 'Create account'}</span>
+                  <span>
+                    {isSubmitting
+                      ? mode === 'signin'
+                        ? 'Signing in...'
+                        : 'Creating account...'
+                      : mode === 'signin'
+                        ? 'Sign in'
+                        : 'Create account'}
+                  </span>
                 </button>
               </form>
             </div>

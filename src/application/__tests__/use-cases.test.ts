@@ -271,7 +271,82 @@ describe('Application Use Cases (Clean Architecture, in-memory ports)', () => {
     // Advance 25 hours -> link expires and cleans up
     env.advanceMs(25 * 60 * 60 * 1000);
     assert.equal(await env.shares.getPublicDocumentByToken(rotated.shareToken), null);
+    // Expired share cannot be resurrected or mutated without re-enabling
+    await assert.rejects(
+      () => env.shares.updateShareExpiry('u1', { documentId: doc.id, expiry: 'never' }),
+      /not active/,
+    );
+    assert.equal(await env.shares.getPublicDocumentByToken(rotated.shareToken), null);
     assert.equal(await env.shares.getDocumentShare('u1', doc.id), null);
+  });
+
+  it('rejects saveDocument for missing or foreign document IDs instead of creating', async () => {
+    const env = createInMemoryEnv();
+    const doc = await env.documents.createDocument('u1', {
+      title: 'Private',
+      rawContent: 'Secret body',
+    });
+
+    await assert.rejects(
+      () =>
+        env.documents.saveDocument('u2', {
+          id: doc.id,
+          title: 'Overwritten',
+          rawContent: 'Tampered',
+        }),
+      /Document not found/,
+    );
+
+    await assert.rejects(
+      () =>
+        env.documents.saveDocument('u1', {
+          id: 'non-existent-id',
+          title: 'Ghost',
+          rawContent: 'Should not upsert',
+        }),
+      /Document not found/,
+    );
+
+    const original = await env.documents.getDocumentById('u1', doc.id);
+    assert.equal(original?.title, 'Private');
+    assert.equal(original?.rawContent, 'Secret body');
+  });
+
+  it('enforces folder nesting depth and folder creation limits during import', async () => {
+    const env = createInMemoryEnv();
+    const tooDeep = Array.from({ length: 25 }, (_, i) => `lvl${i}`).join('/');
+
+    await assert.rejects(
+      () =>
+        env.imports.importWorkspace('u1', {
+          targetFolderId: null,
+          folders: [tooDeep],
+          documents: [],
+        }),
+      /nesting depth/,
+    );
+
+    // Paths with traversal segments are ignored and placed at target folder
+    const res = await env.imports.importWorkspace('u1', {
+      targetFolderId: null,
+      folders: ['../escape'],
+      documents: [{ folderPath: '../escape', title: 'Safe', rawContent: '# Safe' }],
+    });
+    assert.equal(res.createdFolders.length, 0);
+    assert.equal(res.createdDocuments[0]?.folderId, null);
+  });
+
+  it('strips prototype-polluting keys from YAML frontmatter', async () => {
+    const env = createInMemoryEnv();
+    const doc = await env.documents.createDocument('u1', {
+      title: 'Proto test',
+      rawContent: '---\ntitle: Ok\n__proto__:\n  polluted: true\nconstructor: bad\n---\nBody',
+    });
+
+    assert.equal(doc.frontmatter.title, 'Ok');
+    assert.equal(Object.prototype.hasOwnProperty.call(doc.frontmatter, '__proto__'), false);
+    assert.equal(Object.prototype.hasOwnProperty.call(doc.frontmatter, 'constructor'), false);
+    assert.equal(({} as Record<string, unknown>).polluted, undefined);
   });
 
   it('imports nested folder structure and documents while reusing existing folders', async () => {

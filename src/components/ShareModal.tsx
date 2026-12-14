@@ -143,7 +143,7 @@ export const ShareModal: React.FC<ShareModalProps> = ({
 
   const handleToggleShare = async () => {
     if (!isOnline) {
-      onToast('error', 'Cannot change sharing settings while offline.');
+      onToast('error', "You're offline. Reconnect to change sharing settings.");
       return;
     }
 
@@ -154,7 +154,7 @@ export const ShareModal: React.FC<ShareModalProps> = ({
         dispatch({ type: 'SHARE_REVOKED' });
         resetCopy();
         onShareStateChange(documentId, false);
-        onToast('success', 'Link turned off. Previous links no longer open this note.');
+        onToast('success', 'Sharing turned off. Old links no longer work.');
       } else {
         const created = await enableDocumentShareFn({
           data: {
@@ -181,7 +181,7 @@ export const ShareModal: React.FC<ShareModalProps> = ({
     if (!isShared) return;
 
     if (!isOnline) {
-      onToast('error', 'Cannot update link expiration while offline.');
+      onToast('error', "You're offline. Reconnect to update link expiration.");
       return;
     }
 
@@ -213,7 +213,7 @@ export const ShareModal: React.FC<ShareModalProps> = ({
 
     if (!isOnline) {
       dispatch({ type: 'MUTATION_FAILURE' });
-      onToast('error', 'Cannot update download permission while offline.');
+      onToast('error', "You're offline. Reconnect to update download settings.");
       return;
     }
 
@@ -226,8 +226,8 @@ export const ShareModal: React.FC<ShareModalProps> = ({
       onToast(
         'success',
         nextAllowDownload
-          ? 'Download enabled for public viewers.'
-          : 'Download disabled for public viewers.',
+          ? 'Readers can now download this note.'
+          : 'Downloads turned off for readers.',
       );
     } catch (err: unknown) {
       dispatch({ type: 'MUTATION_FAILURE' });
@@ -240,7 +240,7 @@ export const ShareModal: React.FC<ShareModalProps> = ({
 
   const handleRegenerateToken = async () => {
     if (!isOnline) {
-      onToast('error', 'Cannot regenerate link while offline.');
+      onToast('error', "You're offline. Reconnect to replace the link.");
       return;
     }
 
@@ -249,7 +249,7 @@ export const ShareModal: React.FC<ShareModalProps> = ({
       const rotated = await regenerateShareTokenFn({ data: { documentId } });
       dispatch({ type: 'SHARE_UPDATED', shareInfo: rotated });
       resetCopy();
-      onToast('success', 'New share link created. The old link no longer works.');
+      onToast('success', 'New link created. The old link no longer works.');
     } catch (err: unknown) {
       dispatch({ type: 'MUTATION_FAILURE' });
       onToast(
@@ -262,23 +262,21 @@ export const ShareModal: React.FC<ShareModalProps> = ({
   const handleCopyLink = async () => {
     if (!publicUrl) return;
     const ok = await copy(publicUrl);
-    if (ok) {
-      onToast('success', 'Link copied');
-    } else {
-      onToast('error', 'Could not copy the link. Please copy it manually.');
+    if (!ok) {
+      onToast('error', 'Could not copy the link. Select and copy it manually.');
     }
   };
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-[2px] p-4"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-[2px] p-4 micro-backdrop-in"
       onClick={onClose}
       role="dialog"
       aria-modal="true"
       aria-labelledby="share-modal-title"
     >
       <div
-        className="w-full max-w-md rounded-2xl border border-border-light dark:border-border-dark bg-surface-light dark:bg-surface-dark shadow-2xl overflow-hidden"
+        className="w-full max-w-md rounded-2xl border border-border-light dark:border-border-dark bg-surface-light dark:bg-surface-dark shadow-2xl overflow-hidden micro-dialog-in"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Header */}
@@ -342,12 +340,12 @@ export const ShareModal: React.FC<ShareModalProps> = ({
                   </div>
                   <div className="min-w-0">
                     <div className="text-sm font-medium text-text-primary-light dark:text-text-primary-dark">
-                      {isShared ? 'Public link active' : 'Private document'}
+                      {isShared ? 'Public link active' : 'Private note'}
                     </div>
                     <div className="text-xs text-text-secondary-light dark:text-text-secondary-dark">
                       {isShared
-                        ? 'Anyone with this unique link can view read-only'
-                        : 'Only you can access this document'}
+                        ? 'Anyone with the link can read this note.'
+                        : 'Only you can see this note.'}
                     </div>
                   </div>
                 </div>
@@ -358,7 +356,7 @@ export const ShareModal: React.FC<ShareModalProps> = ({
                   aria-checked={isShared}
                   disabled={isMutating || !isOnline}
                   onClick={() => void handleToggleShare()}
-                  className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition-colors cursor-pointer disabled:opacity-50 disabled:pointer-events-none ${
+                  className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition-colors duration-200 active:scale-95 cursor-pointer disabled:opacity-50 disabled:pointer-events-none ${
                     isShared
                       ? 'bg-brand-500'
                       : 'bg-border-light dark:bg-border-dark'
@@ -366,7 +364,7 @@ export const ShareModal: React.FC<ShareModalProps> = ({
                   aria-label="Toggle public sharing"
                 >
                   <span
-                    className={`inline-block h-4 w-4 transform rounded-full bg-white shadow-xs transition-transform ${
+                    className={`inline-block h-4 w-4 transform rounded-full bg-white shadow-xs transition-transform duration-200 ease-[var(--ease-calm)] ${
                       isShared ? 'translate-x-6' : 'translate-x-1'
                     }`}
                   />
@@ -375,7 +373,7 @@ export const ShareModal: React.FC<ShareModalProps> = ({
 
               {/* Active Link Details */}
               {state.status === 'shared' && (
-                <div className="space-y-3.5">
+                <div className="space-y-3.5 micro-slide-down">
                   <div className="space-y-1.5">
                     <label
                       htmlFor="public-share-url"
@@ -395,12 +393,16 @@ export const ShareModal: React.FC<ShareModalProps> = ({
                       <button
                         type="button"
                         onClick={() => void handleCopyLink()}
-                        className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-medium bg-brand-500 hover:bg-brand-600 text-white transition-colors shrink-0 cursor-pointer"
+                        className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-medium text-white micro-press shrink-0 cursor-pointer ${
+                          copied
+                            ? 'bg-success hover:bg-success'
+                            : 'bg-brand-500 hover:bg-brand-600'
+                        }`}
                         title="Copy URL"
                       >
                         {copied ? (
                           <>
-                            <Check className="w-3.5 h-3.5" />
+                            <Check className="w-3.5 h-3.5 micro-check-draw" strokeWidth={2} />
                             <span>Copied</span>
                           </>
                         ) : (
@@ -415,8 +417,8 @@ export const ShareModal: React.FC<ShareModalProps> = ({
                         target="_blank"
                         rel="noopener noreferrer"
                         className="p-2 rounded-lg border border-border-light dark:border-border-dark bg-canvas-light dark:bg-canvas-dark hover:bg-surface-muted-light dark:hover:bg-surface-muted-dark text-text-secondary-light dark:text-text-secondary-dark hover:text-text-primary-light dark:hover:text-text-primary-dark transition-colors shrink-0"
-                        title="Open public link in new tab"
-                        aria-label="Open public link in new tab"
+                        title="Open shared link in new tab"
+                        aria-label="Open shared link in new tab"
                       >
                         <ExternalLink className="w-3.5 h-3.5" />
                       </a>
@@ -456,7 +458,7 @@ export const ShareModal: React.FC<ShareModalProps> = ({
                   <div className="flex items-center justify-between gap-3">
                     <div className="flex items-center gap-1.5 text-xs text-text-secondary-light dark:text-text-secondary-dark">
                       <Download className="w-3.5 h-3.5 shrink-0" />
-                      <span>Allow download (.md)</span>
+                      <span>Allow .md download</span>
                     </div>
                     <button
                       type="button"
@@ -464,7 +466,7 @@ export const ShareModal: React.FC<ShareModalProps> = ({
                       aria-checked={state.allowDownload}
                       disabled={isMutating || !isOnline}
                       onClick={() => void handleToggleAllowDownload()}
-                      className={`relative inline-flex h-5 w-9 shrink-0 items-center rounded-full transition-colors cursor-pointer disabled:opacity-50 disabled:pointer-events-none ${
+                      className={`relative inline-flex h-5 w-9 shrink-0 items-center rounded-full transition-colors duration-200 active:scale-95 cursor-pointer disabled:opacity-50 disabled:pointer-events-none ${
                         state.allowDownload
                           ? 'bg-brand-500'
                           : 'bg-border-light dark:bg-border-dark'
@@ -472,7 +474,7 @@ export const ShareModal: React.FC<ShareModalProps> = ({
                       aria-label="Toggle allow download"
                     >
                       <span
-                        className={`inline-block h-3.5 w-3.5 transform rounded-full bg-white shadow-xs transition-transform ${
+                        className={`inline-block h-3.5 w-3.5 transform rounded-full bg-white shadow-xs transition-transform duration-200 ease-[var(--ease-calm)] ${
                           state.allowDownload ? 'translate-x-4.5' : 'translate-x-1'
                         }`}
                       />
@@ -482,9 +484,9 @@ export const ShareModal: React.FC<ShareModalProps> = ({
                   {/* Rotate Token */}
                   <div className="pt-2 border-t border-border-light dark:border-border-dark">
                     {confirmRotate ? (
-                      <div className="flex items-center justify-between gap-2 p-2.5 rounded-lg bg-amber-50 dark:bg-amber-950/40 border border-warning/40 text-xs">
+                      <div className="flex items-center justify-between gap-2 p-2.5 rounded-lg bg-amber-50 dark:bg-amber-950/40 border border-warning/40 text-xs micro-slide-down">
                         <span className="text-amber-800 dark:text-amber-300">
-                          Replace the old link with a new one?
+                          Replace this link? The current link will stop working.
                         </span>
                         <div className="flex items-center gap-1.5 shrink-0">
                           <button
@@ -500,7 +502,7 @@ export const ShareModal: React.FC<ShareModalProps> = ({
                             onClick={() => void handleRegenerateToken()}
                             className="px-2.5 py-1 rounded text-xs font-medium bg-brand-500 hover:bg-brand-600 text-white cursor-pointer disabled:opacity-50"
                           >
-                            Confirm
+                            Replace link
                           </button>
                         </div>
                       </div>
@@ -512,7 +514,7 @@ export const ShareModal: React.FC<ShareModalProps> = ({
                         className="inline-flex items-center gap-1.5 text-xs font-medium text-text-secondary-light dark:text-text-secondary-dark hover:text-text-primary-light dark:hover:text-text-primary-dark transition-colors cursor-pointer disabled:opacity-50"
                       >
                         <RefreshCw className="w-3.5 h-3.5" strokeWidth={1.5} />
-                        <span>Create a new link</span>
+                        <span>Replace link</span>
                       </button>
                     )}
                   </div>
@@ -523,8 +525,8 @@ export const ShareModal: React.FC<ShareModalProps> = ({
               <div className="flex items-start gap-2.5 p-3 rounded-xl bg-surface-muted-light/60 dark:bg-surface-muted-dark/60 text-xs text-text-secondary-light dark:text-text-secondary-dark">
                 <ShieldCheck className="w-4 h-4 text-success shrink-0 mt-0.5" strokeWidth={1.5} />
                 <p className="leading-relaxed">
-                  Anyone with this link can read this note, but cannot edit it. It stays hidden
-                  from search engines and keeps your other notes private.
+                  Readers with this link can view this note, not edit it. Search engines
+                  won&apos;t index it, and your other notes stay private.
                 </p>
               </div>
             </>

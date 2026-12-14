@@ -46,7 +46,7 @@ export const StatusBar: React.FC<StatusBarProps> = ({
         ) : (
           <span className="text-warning flex items-center gap-1.5">
             <WifiOff className="w-3.5 h-3.5" strokeWidth={1.5} />
-            <span>Offline, saved on this device</span>
+            <span>Offline, saved locally</span>
           </span>
         )}
       </div>

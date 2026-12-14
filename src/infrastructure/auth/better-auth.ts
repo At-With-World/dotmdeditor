@@ -18,18 +18,64 @@ export function getWorkerEnv(): WorkerEnv {
   return workerEnv;
 }
 
+const PRODUCTION_ORIGINS = [
+  'https://dotmdeditor.atwithworld.com',
+  'https://atwithworld.com',
+  'https://www.atwithworld.com',
+] as const;
+
+const LOCAL_DEV_ORIGINS = [
+  'http://localhost:5173',
+  'http://localhost:3000',
+] as const;
+
+const ALL_KNOWN_ORIGINS: readonly string[] = [
+  ...PRODUCTION_ORIGINS,
+  ...LOCAL_DEV_ORIGINS,
+];
+
+const DEFAULT_BASE_URL = 'https://dotmdeditor.atwithworld.com';
+const MIN_SECRET_LENGTH = 32;
+
+function isLocalDevOrigin(origin: string): boolean {
+  try {
+    const parsed = new URL(origin);
+    return (
+      parsed.protocol === 'http:' &&
+      (parsed.hostname === 'localhost' || parsed.hostname === '127.0.0.1')
+    );
+  } catch {
+    return false;
+  }
+}
+
 export function createAuth(requestUrl?: string) {
   const workerEnv = getWorkerEnv();
   const db = drizzle(workerEnv.DB, { schema });
 
-  let derivedBaseURL = workerEnv.BETTER_AUTH_URL;
+  const configuredSecret = workerEnv.BETTER_AUTH_SECRET?.trim();
+  if (!configuredSecret || configuredSecret.length < MIN_SECRET_LENGTH) {
+    throw new Error(
+      `Critical: BETTER_AUTH_SECRET must be configured with at least ${MIN_SECRET_LENGTH} characters.`,
+    );
+  }
+
+  let derivedBaseURL = workerEnv.BETTER_AUTH_URL?.trim() || undefined;
   if (!derivedBaseURL && requestUrl) {
     try {
-      derivedBaseURL = new URL(requestUrl).origin;
+      const candidateOrigin = new URL(requestUrl).origin;
+      if (ALL_KNOWN_ORIGINS.includes(candidateOrigin)) {
+        derivedBaseURL = candidateOrigin;
+      }
     } catch {
-      derivedBaseURL = 'https://dotmdeditor.atwithworld.com';
+      derivedBaseURL = DEFAULT_BASE_URL;
     }
   }
+
+  const baseURL = derivedBaseURL ?? DEFAULT_BASE_URL;
+  const trustedOrigins = isLocalDevOrigin(baseURL)
+    ? [...PRODUCTION_ORIGINS, ...LOCAL_DEV_ORIGINS]
+    : [...PRODUCTION_ORIGINS];
 
   return betterAuth({
     database: drizzleAdapter(db, {
@@ -40,16 +86,8 @@ export function createAuth(requestUrl?: string) {
       enabled: true,
       autoSignIn: true,
     },
-    secret:
-      workerEnv.BETTER_AUTH_SECRET ??
-      'dotmdeditor-dev-fallback-secret-replace-in-production-32chars',
-    baseURL: derivedBaseURL ?? 'https://dotmdeditor.atwithworld.com',
-    trustedOrigins: [
-      'https://dotmdeditor.atwithworld.com',
-      'https://atwithworld.com',
-      'https://www.atwithworld.com',
-      'http://localhost:5173',
-      'http://localhost:3000',
-    ],
+    secret: configuredSecret,
+    baseURL,
+    trustedOrigins,
   });
 }

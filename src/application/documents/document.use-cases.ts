@@ -29,7 +29,6 @@ export function createDocumentUseCases(deps: DocumentUseCaseDeps) {
     async createDocument(
       userId: string,
       input: {
-        readonly id?: string;
         readonly folderId?: string | null;
         readonly title: string;
         readonly rawContent: string;
@@ -46,7 +45,7 @@ export function createDocumentUseCases(deps: DocumentUseCaseDeps) {
       const now = clock.nowIso();
       const parsed = parseFrontmatter(input.rawContent);
       const newDoc: MarkdownDocument = {
-        id: input.id ?? idGenerator.nextId(),
+        id: idGenerator.nextId(),
         userId,
         folderId,
         title: normalizeDocumentTitle(input.title),
@@ -69,34 +68,24 @@ export function createDocumentUseCases(deps: DocumentUseCaseDeps) {
         readonly rawContent: string;
       },
     ): Promise<{ readonly success: true; readonly updatedAt: string }> {
+      const exists = await documentRepo.existsForUser(input.id, userId);
+      if (!exists) {
+        throw new Error('Document not found.');
+      }
+
       const now = clock.nowIso();
       const parsed = parseFrontmatter(input.rawContent);
       const title = normalizeDocumentTitle(input.title);
 
-      const exists = await documentRepo.existsForUser(input.id, userId);
-      if (exists) {
-        await documentRepo.updateContent({
-          id: input.id,
-          userId,
-          title,
-          frontmatter: parsed.frontmatter,
-          rawContent: input.rawContent,
-          bodyContent: parsed.bodyContent,
-          updatedAt: now,
-        });
-      } else {
-        await documentRepo.create({
-          id: input.id,
-          userId,
-          folderId: null,
-          title,
-          frontmatter: parsed.frontmatter,
-          rawContent: input.rawContent,
-          bodyContent: parsed.bodyContent,
-          createdAt: now,
-          updatedAt: now,
-        });
-      }
+      await documentRepo.updateContent({
+        id: input.id,
+        userId,
+        title,
+        frontmatter: parsed.frontmatter,
+        rawContent: input.rawContent,
+        bodyContent: parsed.bodyContent,
+        updatedAt: now,
+      });
 
       return { success: true, updatedAt: now };
     },

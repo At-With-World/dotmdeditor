@@ -36,7 +36,7 @@ export interface PublicSharedDocument {
   readonly allowDownload: boolean;
 }
 
-export const DEFAULT_DOCUMENT_TITLE = 'Untitled Document';
+export const DEFAULT_DOCUMENT_TITLE = 'Untitled note';
 
 export function normalizeDocumentTitle(title: string, fallback = DEFAULT_DOCUMENT_TITLE): string {
   const trimmed = title.trim();

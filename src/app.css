@@ -91,3 +91,246 @@
   font-weight: 500;
   letter-spacing: -0.015em;
 }
+
+/* ==========================================================================
+   Microinteraction Keyframes & Calm Motion Primitives
+   All motion uses composite-only properties (transform, opacity) and
+   respects prefers-reduced-motion.
+   ========================================================================== */
+
+@keyframes micro-backdrop-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes micro-dialog-in {
+  from {
+    opacity: 0;
+    transform: translateY(8px) scale(0.975);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes micro-toast-in {
+  from {
+    opacity: 0;
+    transform: translateX(14px) scale(0.97);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0) scale(1);
+  }
+}
+
+@keyframes micro-toast-countdown {
+  from {
+    transform: scaleX(1);
+  }
+  to {
+    transform: scaleX(0);
+  }
+}
+
+@keyframes micro-slide-down {
+  from {
+    opacity: 0;
+    transform: translateY(-4px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes micro-pane-in {
+  from {
+    opacity: 0;
+    transform: translateY(3px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes micro-pop {
+  0% {
+    transform: scale(0.72);
+    opacity: 0.4;
+  }
+  65% {
+    transform: scale(1.12);
+    opacity: 1;
+  }
+  100% {
+    transform: scale(1);
+    opacity: 1;
+  }
+}
+
+@keyframes micro-check-draw {
+  from {
+    stroke-dashoffset: 24;
+  }
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+
+@keyframes micro-theme-spin {
+  from {
+    opacity: 0.25;
+    transform: rotate(-35deg) scale(0.8);
+  }
+  to {
+    opacity: 1;
+    transform: rotate(0deg) scale(1);
+  }
+}
+
+@keyframes micro-shake {
+  0%,
+  100% {
+    transform: translateX(0);
+  }
+  20% {
+    transform: translateX(-4px);
+  }
+  45% {
+    transform: translateX(3.5px);
+  }
+  70% {
+    transform: translateX(-2px);
+  }
+  88% {
+    transform: translateX(1px);
+  }
+}
+
+@keyframes micro-ink-pulse {
+  0%,
+  100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+  50% {
+    opacity: 0.55;
+    transform: scale(0.86);
+  }
+}
+
+.micro-backdrop-in {
+  animation: micro-backdrop-in 150ms ease-out both;
+}
+
+.micro-dialog-in {
+  animation: micro-dialog-in 210ms var(--ease-calm) both;
+}
+
+.micro-toast-in {
+  animation: micro-toast-in 220ms var(--ease-calm) both;
+}
+
+.micro-toast-progress {
+  transform-origin: left center;
+  animation: micro-toast-countdown 4000ms linear forwards;
+}
+
+.group:hover .micro-toast-progress {
+  animation-play-state: paused;
+}
+
+.micro-slide-down {
+  animation: micro-slide-down 160ms var(--ease-calm) both;
+}
+
+.micro-pane-in {
+  animation: micro-pane-in 180ms var(--ease-calm) both;
+}
+
+.micro-pop {
+  animation: micro-pop 240ms var(--ease-calm) both;
+}
+
+.micro-check-draw path,
+.micro-check-draw polyline {
+  stroke-dasharray: 24;
+  stroke-dashoffset: 0;
+  animation: micro-check-draw 220ms var(--ease-calm) both;
+}
+
+.micro-theme-icon {
+  animation: micro-theme-spin 240ms var(--ease-calm) both;
+}
+
+.micro-shake {
+  animation: micro-shake 320ms var(--ease-calm) both;
+}
+
+.micro-ink-pulse {
+  animation: micro-ink-pulse 2.4s ease-in-out infinite;
+}
+
+/* Tactile press detent for interactive controls */
+.micro-press {
+  transition:
+    background-color 150ms ease,
+    border-color 150ms ease,
+    color 150ms ease,
+    opacity 150ms ease,
+    transform 120ms var(--ease-calm);
+}
+
+.micro-press:active:not(:disabled) {
+  transform: scale(0.96);
+}
+
+/* Smooth canvas crossfade only while theme is toggling */
+html.theme-transitioning,
+html.theme-transitioning body,
+html.theme-transitioning header,
+html.theme-transitioning aside,
+html.theme-transitioning main,
+html.theme-transitioning footer {
+  transition:
+    background-color 200ms var(--ease-calm),
+    border-color 200ms var(--ease-calm),
+    color 200ms var(--ease-calm);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .micro-backdrop-in,
+  .micro-dialog-in,
+  .micro-toast-in,
+  .micro-toast-progress,
+  .micro-slide-down,
+  .micro-pane-in,
+  .micro-pop,
+  .micro-check-draw path,
+  .micro-check-draw polyline,
+  .micro-theme-icon,
+  .micro-shake,
+  .micro-ink-pulse {
+    animation: none !important;
+  }
+
+  .micro-press:active:not(:disabled) {
+    transform: none !important;
+  }
+
+  html.theme-transitioning,
+  html.theme-transitioning body,
+  html.theme-transitioning header,
+  html.theme-transitioning aside,
+  html.theme-transitioning main,
+  html.theme-transitioning footer {
+    transition: none !important;
+  }
+}

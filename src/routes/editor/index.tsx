@@ -113,10 +113,11 @@ function EditorDashboardPage() {
           </div>
           <div className="space-y-2">
             <h1 className="font-serif text-3xl font-medium tracking-tight text-text-primary-light dark:text-text-primary-dark">
-              Your writing space
+              No notes yet
             </h1>
             <p className="text-sm text-text-secondary-light dark:text-text-secondary-dark leading-relaxed">
-              You have no notes yet. Start a new page and your work will save as you type.
+              Create a note or import existing .md and .zip files. Everything saves
+              automatically as you type.
             </p>
           </div>
           <div className="flex flex-wrap items-center justify-center gap-2.5">
@@ -127,7 +128,7 @@ function EditorDashboardPage() {
               className="h-10 inline-flex items-center justify-center gap-2 px-5 rounded-lg text-sm font-medium bg-text-primary-light dark:bg-text-primary-dark text-canvas-light dark:text-canvas-dark hover:opacity-90 active:scale-[0.98] transition-[opacity,transform] duration-150 disabled:opacity-50 cursor-pointer"
             >
               <Plus className="w-4 h-4" strokeWidth={1.5} />
-              <span>{isCreating ? 'Creating' : 'Create your first note'}</span>
+              <span>{isCreating ? 'Creating...' : 'Create your first note'}</span>
             </button>
             <button
               type="button"
@@ -149,10 +150,10 @@ function EditorDashboardPage() {
         <div className="flex flex-col sm:flex-row sm:items-end sm:justify-between gap-4 border-b border-border-light dark:border-border-dark pb-6">
           <div className="space-y-1">
             <h1 className="font-serif text-3xl sm:text-4xl font-medium tracking-tight text-text-primary-light dark:text-text-primary-dark">
-              Documents
+              Notes
             </h1>
             <p className="text-sm text-text-secondary-light dark:text-text-secondary-dark">
-              Organize your notes into nested folders or pick a page to continue writing.
+              Organize your notes in folders or open one to keep writing.
             </p>
           </div>
 
@@ -160,7 +161,7 @@ function EditorDashboardPage() {
             <button
               type="button"
               onClick={() => openImportModal(currentFolderId)}
-              className="h-9 inline-flex items-center justify-center gap-2 px-3.5 rounded-lg text-sm font-medium border border-border-light dark:border-border-dark bg-surface-light dark:bg-surface-dark hover:bg-surface-muted-light dark:hover:bg-surface-muted-dark text-text-primary-light dark:text-text-primary-dark transition-colors duration-150 cursor-pointer"
+              className="h-9 inline-flex items-center justify-center gap-2 px-3.5 rounded-lg text-sm font-medium border border-border-light dark:border-border-dark bg-surface-light dark:bg-surface-dark hover:bg-surface-muted-light dark:hover:bg-surface-muted-dark text-text-primary-light dark:text-text-primary-dark micro-press cursor-pointer"
             >
               <Upload className="w-4 h-4" strokeWidth={1.5} />
               <span>Import</span>
@@ -168,7 +169,7 @@ function EditorDashboardPage() {
             <button
               type="button"
               onClick={() => dispatchFolderCreation({ type: 'TOGGLE' })}
-              className="h-9 inline-flex items-center justify-center gap-2 px-3.5 rounded-lg text-sm font-medium border border-border-light dark:border-border-dark bg-surface-light dark:bg-surface-dark hover:bg-surface-muted-light dark:hover:bg-surface-muted-dark text-text-primary-light dark:text-text-primary-dark transition-colors duration-150 cursor-pointer"
+              className="h-9 inline-flex items-center justify-center gap-2 px-3.5 rounded-lg text-sm font-medium border border-border-light dark:border-border-dark bg-surface-light dark:bg-surface-dark hover:bg-surface-muted-light dark:hover:bg-surface-muted-dark text-text-primary-light dark:text-text-primary-dark micro-press cursor-pointer"
             >
               <FolderPlus className="w-4 h-4" strokeWidth={1.5} />
               <span>New folder</span>
@@ -180,7 +181,7 @@ function EditorDashboardPage() {
               className="h-9 inline-flex items-center justify-center gap-2 px-4 rounded-lg text-sm font-medium bg-text-primary-light dark:bg-text-primary-dark text-canvas-light dark:text-canvas-dark hover:opacity-90 active:scale-[0.98] transition-[opacity,transform] duration-150 shrink-0 disabled:opacity-50 cursor-pointer"
             >
               <Plus className="w-4 h-4" strokeWidth={1.5} />
-              <span>{isCreating ? 'Creating' : 'New note'}</span>
+              <span>{isCreating ? 'Creating...' : 'New note'}</span>
             </button>
           </div>
         </div>
@@ -200,7 +201,7 @@ function EditorDashboardPage() {
             }`}
           >
             <Home className="w-3.5 h-3.5" strokeWidth={1.5} />
-            <span>Root</span>
+            <span>All notes</span>
           </button>
           {breadcrumbs.map((crumb, idx) => {
             const isLast = idx === breadcrumbs.length - 1;
@@ -231,7 +232,7 @@ function EditorDashboardPage() {
         {folderCreation.status !== 'closed' && (
           <form
             onSubmit={(e) => void handleCreateFolderSubmit(e)}
-            className="flex items-center gap-2.5 p-3 rounded-xl border border-brand-500/50 bg-surface-light dark:bg-surface-dark"
+            className="flex items-center gap-2.5 p-3 rounded-xl border border-brand-500/50 bg-surface-light dark:bg-surface-dark micro-slide-down"
           >
             <Folder
               className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0"
@@ -258,7 +259,7 @@ function EditorDashboardPage() {
               disabled={folderCreation.status === 'submitting'}
               className="h-8 px-3 rounded-lg text-xs font-medium bg-text-primary-light dark:bg-text-primary-dark text-canvas-light dark:text-canvas-dark hover:opacity-90 transition-opacity cursor-pointer disabled:opacity-50"
             >
-              {folderCreation.status === 'submitting' ? 'Creating' : 'Create'}
+              {folderCreation.status === 'submitting' ? 'Creating...' : 'Create'}
             </button>
             <button
               type="button"
@@ -317,8 +318,8 @@ function EditorDashboardPage() {
           {visibleDocuments.length === 0 ? (
             <div className="rounded-2xl border border-dashed border-border-light dark:border-border-dark p-10 text-center text-sm text-text-muted-light dark:text-text-muted-dark">
               {visibleFolders.length > 0
-                ? 'No notes directly in this folder. Open a subfolder or create a new note here.'
-                : 'This folder is empty. Create a new note or subfolder to get started.'}
+                ? 'No notes in this folder. Open a subfolder or create a note here.'
+                : 'This folder is empty. Create a note, add a subfolder, or import files.'}
             </div>
           ) : (
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
