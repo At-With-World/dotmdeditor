@@ -1,0 +1,74 @@
+@import "tailwindcss";
+@import "katex/dist/katex.min.css";
+@plugin "@tailwindcss/typography";
+
+@custom-variant dark (&:where(.dark, .dark *));
+
+@theme {
+  /* Light Mode Palette */
+  --color-canvas-light: #ffffff;
+  --color-surface-light: #f8fafc;
+  --color-surface-muted-light: #f1f5f9;
+  --color-border-light: #e2e8f0;
+  --color-text-primary-light: #0f172a;
+  --color-text-secondary-light: #475569;
+
+  /* Dark Mode Palette */
+  --color-canvas-dark: #090d16;
+  --color-surface-dark: #0f172a;
+  --color-surface-muted-dark: #1e293b;
+  --color-border-dark: #334155;
+  --color-text-primary-dark: #f8fafc;
+  --color-text-secondary-dark: #94a3b8;
+
+  /* Brand / Action Colors (Cloudflare / Developer aesthetic) */
+  --color-brand-500: #f48120;
+  --color-brand-600: #e06d12;
+  --color-accent-blue: #0051c3;
+
+  /* Status Colors */
+  --color-success: #10b981;
+  --color-warning: #f59e0b;
+  --color-error: #ef4444;
+
+  /* Typography */
+  --font-sans: 'Inter', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+  --font-mono: 'JetBrains Mono', 'Fira Code', Consolas, ui-monospace, monospace;
+}
+
+@layer base {
+  html,
+  body {
+    font-family: var(--font-sans);
+    background-color: var(--color-canvas-light);
+    color: var(--color-text-primary-light);
+  }
+
+  html.dark,
+  html.dark body {
+    background-color: var(--color-canvas-dark);
+    color: var(--color-text-primary-dark);
+  }
+
+  code,
+  pre,
+  textarea {
+    font-family: var(--font-mono);
+  }
+}
+
+/* CodeMirror 6 host adjustments */
+.cm-editor {
+  height: 100%;
+  font-family: var(--font-mono);
+  font-size: 0.875rem;
+  line-height: 1.65;
+}
+
+.cm-editor.cm-focused {
+  outline: none;
+}
+
+.cm-scroller {
+  overflow: auto;
+}
