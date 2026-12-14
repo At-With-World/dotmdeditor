@@ -14,6 +14,7 @@ import {
   Plus,
   Search,
   Trash2,
+  Upload,
   X,
 } from 'lucide-react';
 import type { MarkdownDocument } from '../domain/entities/document';
@@ -45,6 +46,7 @@ interface DocSidebarProps {
   readonly onCloseMobile: () => void;
   readonly onSelectDocument: (docId: string) => void;
   readonly onCreateDocument: (folderId?: string | null) => void;
+  readonly onOpenImport: (folderId?: string | null) => void;
   readonly onRenameDocument: (docId: string, newTitle: string) => Promise<void>;
   readonly onDeleteDocument: (docId: string) => Promise<void>;
   readonly onMoveDocument: (docId: string, folderId: string | null) => Promise<void>;
@@ -69,6 +71,7 @@ export const DocSidebar: React.FC<DocSidebarProps> = ({
   onCloseMobile,
   onSelectDocument,
   onCreateDocument,
+  onOpenImport,
   onRenameDocument,
   onDeleteDocument,
   onMoveDocument,
@@ -776,6 +779,16 @@ export const DocSidebar: React.FC<DocSidebarProps> = ({
               aria-label="New folder"
             >
               <FolderPlus className="w-4 h-4" strokeWidth={1.5} />
+            </button>
+
+            <button
+              type="button"
+              onClick={() => onOpenImport(null)}
+              className="h-9 w-9 shrink-0 flex items-center justify-center rounded-lg border border-border-light dark:border-border-dark bg-canvas-light dark:bg-canvas-dark hover:bg-surface-muted-light dark:hover:bg-surface-muted-dark text-text-primary-light dark:text-text-primary-dark transition-colors duration-150 cursor-pointer"
+              title="Import .md or .zip"
+              aria-label="Import markdown or zip"
+            >
+              <Upload className="w-4 h-4" strokeWidth={1.5} />
             </button>
           </div>
 

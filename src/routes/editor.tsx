@@ -25,6 +25,7 @@ import {
   renameFolderFn,
 } from '../server/folder.functions';
 import { getSharedDocumentIdsFn } from '../server/share.functions';
+import type { ImportWorkspaceResult } from '../application/imports/import.use-cases';
 import type { MarkdownDocument } from '../domain/entities/document';
 import type { Folder } from '../domain/entities/folder';
 import { createStarterMarkdown } from '../domain/services/markdown';
@@ -32,6 +33,7 @@ import { signOut } from '../lib/auth-client';
 import { useTheme } from '../lib/use-theme';
 import { HeaderNav } from '../components/HeaderNav';
 import { DocSidebar } from '../components/DocSidebar';
+import { ImportModal } from '../components/ImportModal';
 import { ShareModal } from '../components/ShareModal';
 import { ToastContainer, type ToastMessage } from '../components/Toast';
 import {
@@ -81,6 +83,10 @@ function EditorLayout() {
     readonly docId: string;
     readonly docTitle: string;
   } | null>(null);
+  const [importModalState, setImportModalState] = useState<{
+    readonly isOpen: boolean;
+    readonly folderId: string | null;
+  }>({ isOpen: false, folderId: null });
   const [isSidebarOpen, setIsSidebarOpen] = useState(true);
   const [isOnline, setIsOnline] = useState(
     typeof window !== 'undefined' ? window.navigator.onLine : true,
@@ -409,6 +415,55 @@ function EditorLayout() {
     setShareModalTarget(null);
   }, []);
 
+  const openImportModal = useCallback((folderId: string | null = null) => {
+    setImportModalState({ isOpen: true, folderId });
+  }, []);
+
+  const closeImportModal = useCallback(() => {
+    setImportModalState((prev) => ({ ...prev, isOpen: false }));
+  }, []);
+
+  const handleImportSuccess = useCallback(
+    (result: ImportWorkspaceResult) => {
+      if (result.createdFolders.length > 0) {
+        setFolders((prev) =>
+          [...prev, ...result.createdFolders].sort((a, b) =>
+            a.name.localeCompare(b.name, undefined, { sensitivity: 'base' }),
+          ),
+        );
+      }
+      if (result.createdDocuments.length > 0) {
+        setDocuments((prev) => [...result.createdDocuments, ...prev]);
+      }
+
+      const parts: string[] = [];
+      if (result.createdDocuments.length > 0) {
+        parts.push(
+          `${result.createdDocuments.length} ${result.createdDocuments.length === 1 ? 'note' : 'notes'}`,
+        );
+      }
+      if (result.createdFolders.length > 0) {
+        parts.push(
+          `${result.createdFolders.length} ${result.createdFolders.length === 1 ? 'folder' : 'folders'}`,
+        );
+      }
+      pushToast('success', `Imported ${parts.join(' and ')}`);
+
+      const singleDoc = result.createdDocuments[0];
+      if (
+        singleDoc &&
+        result.createdDocuments.length === 1 &&
+        result.createdFolders.length === 0
+      ) {
+        void navigate({
+          to: '/editor/$docId',
+          params: { docId: singleDoc.id },
+        });
+      }
+    },
+    [navigate, pushToast],
+  );
+
   const handleShareStateChange = useCallback(
     (docId: string, isShared: boolean) => {
       setSharedDocIds((prev) => {
@@ -447,6 +502,7 @@ function EditorLayout() {
       isCreating,
       createNewDocument,
       createNewFolder,
+      openImportModal,
       openShareModal,
       syncDocumentInList,
       setActiveControls,
@@ -462,6 +518,7 @@ function EditorLayout() {
       isCreating,
       createNewDocument,
       createNewFolder,
+      openImportModal,
       openShareModal,
       syncDocumentInList,
       pushToast,
@@ -517,6 +574,7 @@ function EditorLayout() {
               void navigate({ to: '/editor/$docId', params: { docId: id } });
             }}
             onCreateDocument={(folderId) => void createNewDocument(folderId ?? null)}
+            onOpenImport={(folderId) => openImportModal(folderId ?? null)}
             onRenameDocument={handleRenameDocument}
             onDeleteDocument={handleDeleteDocument}
             onMoveDocument={handleMoveDocument}
@@ -544,6 +602,15 @@ function EditorLayout() {
             onToast={pushToast}
           />
         )}
+
+        <ImportModal
+          isOpen={importModalState.isOpen}
+          folders={folders}
+          initialFolderId={importModalState.folderId}
+          isOnline={isOnline}
+          onClose={closeImportModal}
+          onImportSuccess={handleImportSuccess}
+        />
       </div>
     </EditorLayoutProvider>
   );

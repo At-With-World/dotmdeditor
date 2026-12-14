@@ -9,6 +9,7 @@ import type { Clock, IdGenerator, TokenGenerator } from '../../domain/repositori
 import type { ShareRepository } from '../../domain/repositories/share-repository.ts';
 import { createDocumentUseCases } from '../documents/document.use-cases.ts';
 import { createFolderUseCases } from '../folders/folder.use-cases.ts';
+import { createImportUseCases } from '../imports/import.use-cases.ts';
 import { createShareUseCases } from '../shares/share.use-cases.ts';
 
 function createInMemoryEnv() {
@@ -202,6 +203,7 @@ function createInMemoryEnv() {
     advanceMs,
     documents: createDocumentUseCases({ documentRepo, folderRepo, idGenerator, clock }),
     folders: createFolderUseCases({ folderRepo, documentRepo, idGenerator, clock }),
+    imports: createImportUseCases({ documentRepo, folderRepo, idGenerator, clock }),
     shares: createShareUseCases({
       shareRepo,
       documentRepo,
@@ -270,5 +272,52 @@ describe('Application Use Cases (Clean Architecture, in-memory ports)', () => {
     env.advanceMs(25 * 60 * 60 * 1000);
     assert.equal(await env.shares.getPublicDocumentByToken(rotated.shareToken), null);
     assert.equal(await env.shares.getDocumentShare('u1', doc.id), null);
+  });
+
+  it('imports nested folder structure and documents while reusing existing folders', async () => {
+    const env = createInMemoryEnv();
+    const existingRoot = await env.folders.createFolder('u1', { name: 'Docs' });
+
+    const result = await env.imports.importWorkspace('u1', {
+      targetFolderId: null,
+      folders: ['Docs', 'Docs/Guides', 'EmptyFolder'],
+      documents: [
+        {
+          folderPath: 'Docs/Guides',
+          title: 'Intro',
+          rawContent: '---\ntags: [guide]\n---\nWelcome!',
+        },
+        {
+          folderPath: null,
+          title: 'Standalone',
+          rawContent: '# Standalone',
+        },
+      ],
+    });
+
+    assert.equal(result.reusedFolderCount, 1);
+    assert.equal(result.createdFolders.length, 2);
+    assert.equal(result.createdDocuments.length, 2);
+
+    const guidesFolder = result.createdFolders.find((f) => f.name === 'Guides');
+    assert.equal(guidesFolder?.parentId, existingRoot.id);
+
+    const introDoc = result.createdDocuments.find((d) => d.title === 'Intro');
+    assert.equal(introDoc?.folderId, guidesFolder?.id);
+    assert.deepEqual(introDoc?.frontmatter, { tags: ['guide'] });
+    assert.equal(introDoc?.bodyContent, 'Welcome!');
+
+    const standaloneDoc = result.createdDocuments.find((d) => d.title === 'Standalone');
+    assert.equal(standaloneDoc?.folderId, null);
+
+    await assert.rejects(
+      () =>
+        env.imports.importWorkspace('u2', {
+          targetFolderId: existingRoot.id,
+          folders: [],
+          documents: [{ folderPath: null, title: 'Hack', rawContent: 'x' }],
+        }),
+      /Target folder not found/,
+    );
   });
 });

@@ -7,6 +7,7 @@ import {
   FolderPlus,
   Home,
   Plus,
+  Upload,
 } from 'lucide-react';
 import { useEditorLayout } from '../../components/EditorLayoutContext';
 import { buildFolderTree, getFolderPath } from '../../domain/services/folder-tree';
@@ -31,6 +32,7 @@ function EditorDashboardPage() {
     isCreating,
     createNewDocument,
     createNewFolder,
+    openImportModal,
     setActiveControls,
   } = useEditorLayout();
 
@@ -117,15 +119,25 @@ function EditorDashboardPage() {
               You have no notes yet. Start a new page and your work will save as you type.
             </p>
           </div>
-          <button
-            type="button"
-            onClick={() => void createNewDocument(null)}
-            disabled={isCreating}
-            className="h-10 inline-flex items-center justify-center gap-2 px-5 rounded-lg text-sm font-medium bg-text-primary-light dark:bg-text-primary-dark text-canvas-light dark:text-canvas-dark hover:opacity-90 active:scale-[0.98] transition-[opacity,transform] duration-150 disabled:opacity-50 cursor-pointer"
-          >
-            <Plus className="w-4 h-4" strokeWidth={1.5} />
-            <span>{isCreating ? 'Creating' : 'Create your first note'}</span>
-          </button>
+          <div className="flex flex-wrap items-center justify-center gap-2.5">
+            <button
+              type="button"
+              onClick={() => void createNewDocument(null)}
+              disabled={isCreating}
+              className="h-10 inline-flex items-center justify-center gap-2 px-5 rounded-lg text-sm font-medium bg-text-primary-light dark:bg-text-primary-dark text-canvas-light dark:text-canvas-dark hover:opacity-90 active:scale-[0.98] transition-[opacity,transform] duration-150 disabled:opacity-50 cursor-pointer"
+            >
+              <Plus className="w-4 h-4" strokeWidth={1.5} />
+              <span>{isCreating ? 'Creating' : 'Create your first note'}</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => openImportModal(null)}
+              className="h-10 inline-flex items-center justify-center gap-2 px-4 rounded-lg text-sm font-medium border border-border-light dark:border-border-dark bg-surface-light dark:bg-surface-dark hover:bg-surface-muted-light dark:hover:bg-surface-muted-dark text-text-primary-light dark:text-text-primary-dark transition-colors duration-150 cursor-pointer"
+            >
+              <Upload className="w-4 h-4" strokeWidth={1.5} />
+              <span>Import .md / .zip</span>
+            </button>
+          </div>
         </div>
       </div>
     );
@@ -145,6 +157,14 @@ function EditorDashboardPage() {
           </div>
 
           <div className="flex items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={() => openImportModal(currentFolderId)}
+              className="h-9 inline-flex items-center justify-center gap-2 px-3.5 rounded-lg text-sm font-medium border border-border-light dark:border-border-dark bg-surface-light dark:bg-surface-dark hover:bg-surface-muted-light dark:hover:bg-surface-muted-dark text-text-primary-light dark:text-text-primary-dark transition-colors duration-150 cursor-pointer"
+            >
+              <Upload className="w-4 h-4" strokeWidth={1.5} />
+              <span>Import</span>
+            </button>
             <button
               type="button"
               onClick={() => dispatchFolderCreation({ type: 'TOGGLE' })}

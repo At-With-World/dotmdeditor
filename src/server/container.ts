@@ -8,6 +8,10 @@ import {
   type FolderUseCases,
 } from '../application/folders/folder.use-cases';
 import {
+  createImportUseCases,
+  type ImportUseCases,
+} from '../application/imports/import.use-cases';
+import {
   createShareUseCases,
   type ShareUseCases,
 } from '../application/shares/share.use-cases';
@@ -25,6 +29,7 @@ export interface ServerContainer {
   readonly documents: DocumentUseCases;
   readonly folders: FolderUseCases;
   readonly shares: ShareUseCases;
+  readonly imports: ImportUseCases;
 }
 
 /**
@@ -56,6 +61,12 @@ export function createServerContainer(): ServerContainer {
       shareRepo,
       documentRepo,
       tokenGenerator: webCryptoTokenGenerator,
+      idGenerator: webCryptoIdGenerator,
+      clock: systemClock,
+    }),
+    imports: createImportUseCases({
+      documentRepo,
+      folderRepo,
       idGenerator: webCryptoIdGenerator,
       clock: systemClock,
     }),

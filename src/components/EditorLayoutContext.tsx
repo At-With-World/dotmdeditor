@@ -29,6 +29,7 @@ export interface EditorLayoutContextValue {
     name: string,
     parentId?: string | null,
   ) => Promise<Folder | null>;
+  readonly openImportModal: (folderId?: string | null) => void;
   readonly openShareModal: (docId: string, docTitle: string) => void;
   readonly syncDocumentInList: (doc: {
     readonly id: string;
