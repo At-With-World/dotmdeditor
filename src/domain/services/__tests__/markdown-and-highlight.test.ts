@@ -140,6 +140,45 @@ describe('markdown & code-highlight domain services', () => {
     assert.equal(children[7]?.properties?.['data-section-level'], undefined);
   });
 
+  it('computes hierarchical heading codes and resets deeper levels when parent heading advances', () => {
+    const tree: HastNode = {
+      type: 'root',
+      children: [
+        { type: 'element', tagName: 'h1', properties: {} }, // A.
+        { type: 'element', tagName: 'h2', properties: {} }, // 1.
+        { type: 'element', tagName: 'h2', properties: {} }, // 2. Permohonan
+        { type: 'element', tagName: 'h3', properties: {} }, // a. Role Impor
+        { type: 'element', tagName: 'h3', properties: {} }, // b. Role Ekspor
+        { type: 'element', tagName: 'h2', properties: {} }, // 3. Persyaratan
+        { type: 'element', tagName: 'h3', properties: {} }, // a. Data Barang (must reset!)
+        { type: 'element', tagName: 'h4', properties: {} }, // 1)
+        { type: 'element', tagName: 'h5', properties: {} }, // a)
+        { type: 'element', tagName: 'h6', properties: {} }, // (1)
+        { type: 'element', tagName: 'h1', properties: {} }, // B.
+        { type: 'element', tagName: 'h2', properties: {} }, // 1. (must reset!)
+      ],
+    };
+
+    rehypeHeadingSections()(tree);
+    const codes = (tree.children ?? []).map(
+      (node) => node.properties?.['data-heading-code'],
+    );
+    assert.deepEqual(codes, [
+      'A.',
+      '1.',
+      '2.',
+      'a.',
+      'b.',
+      '3.',
+      'a.',
+      '1)',
+      'a)',
+      '(1)',
+      'B.',
+      '1.',
+    ]);
+  });
+
   it('extracts Mermaid frontmatter title while preserving other config keys', () => {
     const simple = `---\ntitle: Alur Permohonan Perizinan Impor\n---\nflowchart LR\n  A --> B`;
     assert.deepEqual(parseMermaidFrontmatter(simple), {
