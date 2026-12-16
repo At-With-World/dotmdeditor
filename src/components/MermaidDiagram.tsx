@@ -1,4 +1,4 @@
-import React, { useEffect, useId, useReducer, useRef } from 'react';
+import React, { useEffect, useId, useMemo, useReducer, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import {
   AlertCircle,
@@ -9,6 +9,7 @@ import {
   ZoomOut,
 } from 'lucide-react';
 import type { ThemeMode } from '../domain/entities/ui';
+import { parseMermaidFrontmatter } from '../domain/services/markdown';
 import {
   INITIAL_MERMAID_RENDER_STATE,
   mermaidRenderReducer,
@@ -40,10 +41,14 @@ export const MermaidDiagram: React.FC<MermaidDiagramProps> = ({
     INITIAL_MERMAID_VIEWER_STATE,
   );
   const lightboxCanvasRef = useRef<HTMLDivElement>(null);
+  const { title: diagramTitle, chartBody } = useMemo(
+    () => parseMermaidFrontmatter(chart),
+    [chart],
+  );
 
   useEffect(() => {
     let cancelled = false;
-    const trimmed = chart.trim();
+    const trimmed = chartBody.trim();
 
     if (!trimmed) {
       dispatch({ type: 'RESET_EMPTY' });
@@ -87,7 +92,7 @@ export const MermaidDiagram: React.FC<MermaidDiagramProps> = ({
     return () => {
       cancelled = true;
     };
-  }, [chart, theme, uniqueId]);
+  }, [chartBody, theme, uniqueId]);
 
   // Keyboard shortcuts & scroll lock while expanded lightbox is open
   useEffect(() => {
@@ -190,68 +195,85 @@ export const MermaidDiagram: React.FC<MermaidDiagramProps> = ({
         data-section-level={sectionLevel}
         className="pdf-avoid-break group/mermaid relative my-6 rounded-xl border border-border-light dark:border-border-dark bg-canvas-light dark:bg-canvas-dark overflow-hidden"
       >
-        {/* Subtle inline zoom & expand controls (hidden in print/PDF) */}
-        <div className="no-print flex items-center justify-end gap-0.5 px-2.5 py-1.5 border-b border-border-light/70 dark:border-border-dark/70 bg-surface-light/60 dark:bg-surface-dark/60">
-          <button
-            type="button"
-            onClick={() => dispatchViewer({ type: 'ZOOM_OUT' })}
-            disabled={inlineScale <= INLINE_MIN_ZOOM}
-            className={toolbarBtnClass}
-            title="Zoom out"
-            aria-label="Zoom out diagram"
-          >
-            <ZoomOut className="w-3.5 h-3.5" strokeWidth={1.75} />
-          </button>
+        {/* Diagram header: optional title (kept in print/PDF) + inline zoom & expand controls */}
+        <div
+          className={`${
+            diagramTitle ? '' : 'no-print'
+          } flex items-center justify-between gap-3 px-3.5 py-1.5 border-b border-border-light/70 dark:border-border-dark/70 bg-surface-light/60 dark:bg-surface-dark/60`}
+        >
+          <div className="min-w-0 flex-1">
+            {diagramTitle && (
+              <span
+                className="block truncate text-xs font-medium text-text-primary-light dark:text-text-primary-dark"
+                title={diagramTitle}
+              >
+                {diagramTitle}
+              </span>
+            )}
+          </div>
 
-          <button
-            type="button"
-            onClick={() => dispatchViewer({ type: 'RESET_VIEW' })}
-            disabled={!isInlineScaled}
-            className="px-1.5 h-7 rounded-md font-mono text-[11px] tabular-nums text-text-secondary-light dark:text-text-secondary-dark hover:text-text-primary-light dark:hover:text-text-primary-dark hover:bg-surface-muted-light dark:hover:bg-surface-muted-dark disabled:opacity-75 disabled:hover:bg-transparent cursor-pointer disabled:cursor-default transition-colors"
-            title="Reset zoom to 100%"
-            aria-label={`Diagram zoom ${inlineZoomPercent}%, click to reset`}
-          >
-            {inlineZoomPercent}%
-          </button>
+          <div className="no-print flex items-center gap-0.5 shrink-0">
+            <button
+              type="button"
+              onClick={() => dispatchViewer({ type: 'ZOOM_OUT' })}
+              disabled={inlineScale <= INLINE_MIN_ZOOM}
+              className={toolbarBtnClass}
+              title="Zoom out"
+              aria-label="Zoom out diagram"
+            >
+              <ZoomOut className="w-3.5 h-3.5" strokeWidth={1.75} />
+            </button>
 
-          <button
-            type="button"
-            onClick={() => dispatchViewer({ type: 'ZOOM_IN' })}
-            disabled={inlineScale >= INLINE_MAX_ZOOM}
-            className={toolbarBtnClass}
-            title="Zoom in"
-            aria-label="Zoom in diagram"
-          >
-            <ZoomIn className="w-3.5 h-3.5" strokeWidth={1.75} />
-          </button>
-
-          {isInlineScaled && (
             <button
               type="button"
               onClick={() => dispatchViewer({ type: 'RESET_VIEW' })}
-              className={toolbarBtnClass}
-              title="Reset zoom"
-              aria-label="Reset diagram zoom"
+              disabled={!isInlineScaled}
+              className="px-1.5 h-7 rounded-md font-mono text-[11px] tabular-nums text-text-secondary-light dark:text-text-secondary-dark hover:text-text-primary-light dark:hover:text-text-primary-dark hover:bg-surface-muted-light dark:hover:bg-surface-muted-dark disabled:opacity-75 disabled:hover:bg-transparent cursor-pointer disabled:cursor-default transition-colors"
+              title="Reset zoom to 100%"
+              aria-label={`Diagram zoom ${inlineZoomPercent}%, click to reset`}
             >
-              <RotateCcw className="w-3.5 h-3.5" strokeWidth={1.75} />
+              {inlineZoomPercent}%
             </button>
-          )}
 
-          <span
-            aria-hidden="true"
-            className="h-3.5 w-px bg-border-light dark:bg-border-dark mx-1"
-          />
+            <button
+              type="button"
+              onClick={() => dispatchViewer({ type: 'ZOOM_IN' })}
+              disabled={inlineScale >= INLINE_MAX_ZOOM}
+              className={toolbarBtnClass}
+              title="Zoom in"
+              aria-label="Zoom in diagram"
+            >
+              <ZoomIn className="w-3.5 h-3.5" strokeWidth={1.75} />
+            </button>
 
-          <button
-            type="button"
-            onClick={() => dispatchViewer({ type: 'OPEN_EXPANDED' })}
-            className="inline-flex items-center gap-1.5 h-7 px-2 rounded-md text-[11px] font-medium text-text-secondary-light dark:text-text-secondary-dark hover:text-text-primary-light dark:hover:text-text-primary-dark hover:bg-surface-muted-light dark:hover:bg-surface-muted-dark micro-press cursor-pointer transition-colors"
-            title="Expand diagram"
-            aria-label="Expand diagram to fullscreen"
-          >
-            <Maximize2 className="w-3.5 h-3.5" strokeWidth={1.75} />
-            <span className="hidden sm:inline">Expand</span>
-          </button>
+            {isInlineScaled && (
+              <button
+                type="button"
+                onClick={() => dispatchViewer({ type: 'RESET_VIEW' })}
+                className={toolbarBtnClass}
+                title="Reset zoom"
+                aria-label="Reset diagram zoom"
+              >
+                <RotateCcw className="w-3.5 h-3.5" strokeWidth={1.75} />
+              </button>
+            )}
+
+            <span
+              aria-hidden="true"
+              className="h-3.5 w-px bg-border-light dark:bg-border-dark mx-1"
+            />
+
+            <button
+              type="button"
+              onClick={() => dispatchViewer({ type: 'OPEN_EXPANDED' })}
+              className="inline-flex items-center gap-1.5 h-7 px-2 rounded-md text-[11px] font-medium text-text-secondary-light dark:text-text-secondary-dark hover:text-text-primary-light dark:hover:text-text-primary-dark hover:bg-surface-muted-light dark:hover:bg-surface-muted-dark micro-press cursor-pointer transition-colors"
+              title="Expand diagram"
+              aria-label="Expand diagram to fullscreen"
+            >
+              <Maximize2 className="w-3.5 h-3.5" strokeWidth={1.75} />
+              <span className="hidden sm:inline">Expand</span>
+            </button>
+          </div>
         </div>
 
         {/* Diagram viewport */}
@@ -291,9 +313,12 @@ export const MermaidDiagram: React.FC<MermaidDiagramProps> = ({
           >
             <div className="relative flex flex-col w-full h-full max-w-7xl mx-auto rounded-2xl border border-border-light dark:border-border-dark bg-canvas-light dark:bg-canvas-dark shadow-2xl overflow-hidden micro-dialog-in">
               {/* Lightbox Header Controls */}
-              <div className="shrink-0 flex items-center justify-between gap-2 px-4 py-2.5 border-b border-border-light dark:border-border-dark bg-surface-light dark:bg-surface-dark">
-                <span className="text-xs font-medium text-text-secondary-light dark:text-text-secondary-dark">
-                  Diagram Viewer
+              <div className="shrink-0 flex items-center justify-between gap-3 px-4 py-2.5 border-b border-border-light dark:border-border-dark bg-surface-light dark:bg-surface-dark">
+                <span
+                  className="truncate text-xs font-medium text-text-primary-light dark:text-text-primary-dark"
+                  title={diagramTitle ?? 'Diagram Viewer'}
+                >
+                  {diagramTitle ?? 'Diagram Viewer'}
                 </span>
 
                 <div className="flex items-center gap-1">

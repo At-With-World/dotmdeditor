@@ -179,6 +179,62 @@ export function slugifyHeading(text: string): string {
     .replace(/^-+|-+$/g, '');
 }
 
+export interface ParsedMermaidChart {
+  readonly title: string | null;
+  readonly chartBody: string;
+}
+
+/**
+ * Extracts an optional YAML frontmatter `title:` from a Mermaid diagram block
+ * so the UI can render it cleanly in the diagram card header without duplicating
+ * it inside the SVG, while preserving any other Mermaid frontmatter config keys.
+ */
+export function parseMermaidFrontmatter(chart: string): ParsedMermaidChart {
+  const trimmed = chart.trim();
+  const match = /^---[ \t]*\r?\n([\s\S]*?)\r?\n---[ \t]*(?:\r?\n|$)([\s\S]*)$/.exec(
+    trimmed,
+  );
+  if (!match) {
+    return { title: null, chartBody: trimmed };
+  }
+
+  const frontmatterBlock = match[1] ?? '';
+  const body = (match[2] ?? '').trim();
+  const lines = frontmatterBlock.split(/\r?\n/);
+
+  let title: string | null = null;
+  const remainingLines: string[] = [];
+
+  for (const line of lines) {
+    const titleMatch = /^[ \t]*title[ \t]*:[ \t]*(.+?)[ \t]*$/.exec(line);
+    if (titleMatch && title === null) {
+      let rawValue = (titleMatch[1] ?? '').trim();
+      if (
+        (rawValue.startsWith('"') && rawValue.endsWith('"')) ||
+        (rawValue.startsWith("'") && rawValue.endsWith("'"))
+      ) {
+        rawValue = rawValue.slice(1, -1).trim();
+      }
+      if (rawValue.length > 0) {
+        title = rawValue;
+        continue;
+      }
+    }
+    remainingLines.push(line);
+  }
+
+  if (title === null) {
+    return { title: null, chartBody: trimmed };
+  }
+
+  const hasOtherFrontmatter = remainingLines.some((line) => line.trim().length > 0);
+  const chartBody = hasOtherFrontmatter
+    ? `---\n${remainingLines.join('\n')}\n---\n${body}`
+    : body;
+
+  return { title, chartBody };
+}
+
 export type BlockTextStyle =
   | 'paragraph'
   | 'heading1'

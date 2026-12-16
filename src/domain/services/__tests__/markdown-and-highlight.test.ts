@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { tokenizeCode } from '../code-highlight.ts';
 import {
   applyBlockHeadingPrefix,
+  parseMermaidFrontmatter,
   sanitizeFilename,
   slugifyHeading,
 } from '../markdown.ts';
@@ -137,5 +138,25 @@ describe('markdown & code-highlight domain services', () => {
     assert.equal(children[6]?.properties?.['data-section-level'], '1');
     // Document footnotes stay unindented
     assert.equal(children[7]?.properties?.['data-section-level'], undefined);
+  });
+
+  it('extracts Mermaid frontmatter title while preserving other config keys', () => {
+    const simple = `---\ntitle: Alur Permohonan Perizinan Impor\n---\nflowchart LR\n  A --> B`;
+    assert.deepEqual(parseMermaidFrontmatter(simple), {
+      title: 'Alur Permohonan Perizinan Impor',
+      chartBody: 'flowchart LR\n  A --> B',
+    });
+
+    const quotedWithConfig = `---\ntitle: "Alur: Impor & Ekspor"\nconfig:\n  layout: elk\n---\nflowchart LR\n  A --> B`;
+    assert.deepEqual(parseMermaidFrontmatter(quotedWithConfig), {
+      title: 'Alur: Impor & Ekspor',
+      chartBody: '---\nconfig:\n  layout: elk\n---\nflowchart LR\n  A --> B',
+    });
+
+    const noTitle = `flowchart LR\n  A --> B`;
+    assert.deepEqual(parseMermaidFrontmatter(noTitle), {
+      title: null,
+      chartBody: 'flowchart LR\n  A --> B',
+    });
   });
 });
