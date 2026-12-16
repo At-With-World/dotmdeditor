@@ -2,6 +2,7 @@ import React, { useEffect, useRef } from 'react';
 import { Link } from '@tanstack/react-router';
 import {
   Check,
+  CircleHelp,
   Feather,
   Globe,
   Loader2,
@@ -34,6 +35,7 @@ interface HeaderNavProps {
   readonly onExportMarkdown: () => void;
   readonly onExportPdf: () => void;
   readonly onOpenShare: () => void;
+  readonly onOpenHelp: () => void;
   readonly onLogout: () => void;
 }
 
@@ -55,6 +57,7 @@ export const HeaderNav: React.FC<HeaderNavProps> = ({
   onExportMarkdown,
   onExportPdf,
   onOpenShare,
+  onOpenHelp,
   onLogout,
 }) => {
   const saveFeedback = useActionFeedback(1600);
@@ -214,6 +217,17 @@ export const HeaderNav: React.FC<HeaderNavProps> = ({
             />
           </>
         )}
+
+        <button
+          type="button"
+          onClick={onOpenHelp}
+          className="h-8 inline-flex items-center gap-1.5 px-2 sm:px-2.5 rounded-lg text-xs font-medium text-text-secondary-light dark:text-text-secondary-dark hover:bg-surface-muted-light dark:hover:bg-surface-muted-dark hover:text-text-primary-light dark:hover:text-text-primary-dark micro-press cursor-pointer"
+          title="Markdown Guide (⌘/)"
+          aria-label="Open Markdown Guide"
+        >
+          <CircleHelp className="w-4 h-4" strokeWidth={1.5} />
+          <span className="hidden lg:inline">Guide</span>
+        </button>
 
         <ThemeToggleButton theme={theme} onToggle={onToggleTheme} size="sm" />
 

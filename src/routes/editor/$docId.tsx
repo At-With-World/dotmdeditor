@@ -1,6 +1,7 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, createFileRoute } from '@tanstack/react-router';
 import { FileQuestion } from 'lucide-react';
+import type { CodeMirrorEditorHandle } from '../../components/CodeMirrorEditor';
 import { useEditorLayout } from '../../components/EditorLayoutContext';
 import { EditorWorkspace } from '../../components/EditorWorkspace';
 import { PdfPrintPortal } from '../../components/PdfPrintPortal';
@@ -42,6 +43,7 @@ function EditorDocumentRoute() {
   const [viewMode, setViewMode] = useState<ViewMode>('split');
   const [cursor, setCursor] = useState<CursorPosition>({ line: 1, ch: 1 });
   const [isExportingPdf, setIsExportingPdf] = useState(false);
+  const editorHandleRef = useRef<CodeMirrorEditorHandle | null>(null);
 
   const { state, isSynced, isSaving, setTitle, setRawContent, manualSave } =
     useDocumentSync({
@@ -76,6 +78,19 @@ function EditorDocumentRoute() {
     openShareModal(docId, state.title.trim() || 'Untitled note');
   }, [docId, openShareModal, state.title]);
 
+  const handleInsertSnippet = useCallback(
+    (snippet: string) => {
+      if (editorHandleRef.current) {
+        editorHandleRef.current.insertText(`\n${snippet}\n`);
+      } else {
+        const separator = state.rawContent.endsWith('\n') ? '\n' : '\n\n';
+        setRawContent(`${state.rawContent}${separator}${snippet}\n`);
+      }
+      pushToast('success', 'Snippet inserted into note');
+    },
+    [pushToast, setRawContent, state.rawContent],
+  );
+
   // Register document controls in shared HeaderNav
   useEffect(() => {
     if (!serverDoc) {
@@ -95,6 +110,7 @@ function EditorDocumentRoute() {
       onExportMarkdown: handleExportMarkdown,
       onExportPdf: handleExportPdf,
       onOpenShare: handleOpenShare,
+      onInsertSnippet: handleInsertSnippet,
     });
 
     return () => {
@@ -104,6 +120,7 @@ function EditorDocumentRoute() {
     docId,
     handleExportMarkdown,
     handleExportPdf,
+    handleInsertSnippet,
     handleOpenShare,
     isExportingPdf,
     isSaving,
@@ -155,6 +172,7 @@ function EditorDocumentRoute() {
         theme={theme}
         isOnline={isOnline}
         onToast={pushToast}
+        editorHandleRef={editorHandleRef}
       />
       <StatusBar
         line={cursor.line}

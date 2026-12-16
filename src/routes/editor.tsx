@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useReducer, useState } from 'react';
 import {
   Link,
   Outlet,
@@ -28,10 +28,16 @@ import { getSharedDocumentIdsFn } from '../server/share.functions';
 import type { MarkdownDocument } from '../domain/entities/document';
 import type { Folder } from '../domain/entities/folder';
 import { createStarterMarkdown } from '../domain/services/markdown';
+import type { GuideCategoryId } from '../domain/services/markdown-guide';
+import {
+  INITIAL_HELP_MODAL_STATE,
+  helpModalReducer,
+} from '../domain/state-machines/help-modal.machine';
 import { signOut } from '../lib/auth-client';
 import { useTheme } from '../lib/use-theme';
 import { HeaderNav } from '../components/HeaderNav';
 import { DocSidebar } from '../components/DocSidebar';
+import { HelpModal } from '../components/HelpModal';
 import { ImportModal, type ImportCompleteSummary } from '../components/ImportModal';
 import { ShareModal } from '../components/ShareModal';
 import { ToastContainer, type ToastMessage } from '../components/Toast';
@@ -86,6 +92,10 @@ function EditorLayout() {
     readonly isOpen: boolean;
     readonly folderId: string | null;
   }>({ isOpen: false, folderId: null });
+  const [helpModalState, dispatchHelpModal] = useReducer(
+    helpModalReducer,
+    INITIAL_HELP_MODAL_STATE,
+  );
   const [isSidebarOpen, setIsSidebarOpen] = useState(true);
   const [isOnline, setIsOnline] = useState(
     typeof window !== 'undefined' ? window.navigator.onLine : true,
@@ -126,7 +136,7 @@ function EditorLayout() {
     };
   }, []);
 
-  // Global keyboard shortcuts: Cmd/Ctrl+S to save, Cmd/Ctrl+\ to toggle sidebar
+  // Global keyboard shortcuts: Cmd/Ctrl+S to save, Cmd/Ctrl+\ to toggle sidebar, Cmd/Ctrl+/ to toggle guide
   useEffect(() => {
     const handleKeyDown = (event: KeyboardEvent) => {
       if (!(event.metaKey || event.ctrlKey)) return;
@@ -137,6 +147,9 @@ function EditorLayout() {
       } else if (event.key === '\\') {
         event.preventDefault();
         setIsSidebarOpen((prev) => !prev);
+      } else if (event.key === '/') {
+        event.preventDefault();
+        dispatchHelpModal({ type: 'TOGGLE' });
       }
     };
 
@@ -428,6 +441,10 @@ function EditorLayout() {
     setImportModalState((prev) => ({ ...prev, isOpen: false }));
   }, []);
 
+  const openHelpModal = useCallback((category?: GuideCategoryId) => {
+    dispatchHelpModal({ type: 'OPEN', category });
+  }, []);
+
   const handleImportSuccess = useCallback(
     (result: ImportCompleteSummary) => {
       if (result.createdFolders.length > 0) {
@@ -526,6 +543,7 @@ function EditorLayout() {
       createNewFolder,
       openImportModal,
       openShareModal,
+      openHelpModal,
       syncDocumentInList,
       setActiveControls,
       pushToast,
@@ -542,6 +560,7 @@ function EditorLayout() {
       createNewFolder,
       openImportModal,
       openShareModal,
+      openHelpModal,
       syncDocumentInList,
       pushToast,
     ],
@@ -571,6 +590,7 @@ function EditorLayout() {
           onExportMarkdown={() => activeControls?.onExportMarkdown()}
           onExportPdf={() => activeControls?.onExportPdf()}
           onOpenShare={() => activeControls?.onOpenShare()}
+          onOpenHelp={() => openHelpModal()}
           onLogout={() => void handleLogout()}
         />
 
@@ -634,6 +654,14 @@ function EditorLayout() {
           isOnline={isOnline}
           onClose={closeImportModal}
           onImportSuccess={handleImportSuccess}
+        />
+
+        <HelpModal
+          state={helpModalState}
+          dispatch={dispatchHelpModal}
+          theme={theme}
+          canInsert={Boolean(activeControls?.onInsertSnippet)}
+          onInsertSnippet={activeControls?.onInsertSnippet}
         />
       </div>
     </EditorLayoutProvider>

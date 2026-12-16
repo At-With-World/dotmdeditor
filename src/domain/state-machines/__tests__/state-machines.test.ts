@@ -43,6 +43,10 @@ import {
   actionFeedbackReducer,
   INITIAL_ACTION_FEEDBACK_STATE,
 } from '../action-feedback.machine.ts';
+import {
+  helpModalReducer,
+  INITIAL_HELP_MODAL_STATE,
+} from '../help-modal.machine.ts';
 
 describe('documentSyncReducer', () => {
   it('hydrates cleanly and transitions through edit -> save -> synced', () => {
@@ -419,5 +423,63 @@ describe('mermaidRenderReducer, folderCreationReducer, clipboardReducer', () => 
     state = mermaidViewerReducer(state, { type: 'CLOSE_EXPANDED' });
     assert.equal(state.mode, 'inline');
     assert.equal(state.scale, 1);
+  });
+});
+
+describe('helpModalReducer', () => {
+  it('opens, switches categories, filters via search, remembers last category on close, and guards closed actions', () => {
+    let state = INITIAL_HELP_MODAL_STATE;
+    assert.equal(state.status, 'closed');
+
+    // Closed-state guards ignore category/search mutations
+    assert.deepEqual(
+      helpModalReducer(state, { type: 'SELECT_CATEGORY', category: 'math' }),
+      state,
+    );
+    assert.deepEqual(
+      helpModalReducer(state, { type: 'SET_SEARCH_QUERY', query: 'mermaid' }),
+      state,
+    );
+    assert.deepEqual(helpModalReducer(state, { type: 'CLEAR_SEARCH' }), state);
+
+    // Open defaults to quotations
+    state = helpModalReducer(state, { type: 'OPEN' });
+    assert.equal(state.status, 'open');
+    if (state.status === 'open') {
+      assert.equal(state.activeCategory, 'quotations');
+      assert.equal(state.searchQuery, '');
+    }
+
+    // Switch category & search
+    state = helpModalReducer(state, { type: 'SELECT_CATEGORY', category: 'diagrams' });
+    state = helpModalReducer(state, { type: 'SET_SEARCH_QUERY', query: 'sequence' });
+    if (state.status === 'open') {
+      assert.equal(state.activeCategory, 'diagrams');
+      assert.equal(state.searchQuery, 'sequence');
+    }
+
+    // Selecting another category clears search
+    state = helpModalReducer(state, { type: 'SELECT_CATEGORY', category: 'math' });
+    if (state.status === 'open') {
+      assert.equal(state.activeCategory, 'math');
+      assert.equal(state.searchQuery, '');
+    }
+
+    // Close remembers last category; toggle re-opens on that category
+    state = helpModalReducer(state, { type: 'CLOSE' });
+    assert.equal(state.status, 'closed');
+    if (state.status === 'closed') {
+      assert.equal(state.lastCategory, 'math');
+    }
+
+    state = helpModalReducer(state, { type: 'TOGGLE' });
+    assert.equal(state.status, 'open');
+    if (state.status === 'open') {
+      assert.equal(state.activeCategory, 'math');
+    }
+
+    // Toggle while open closes again
+    state = helpModalReducer(state, { type: 'TOGGLE' });
+    assert.equal(state.status, 'closed');
   });
 });

@@ -3,6 +3,7 @@ import type { MarkdownDocument } from '../domain/entities/document';
 import type { Folder } from '../domain/entities/folder';
 import type { ThemeMode } from '../domain/entities/ui';
 import type { UserSession } from '../domain/entities/user';
+import type { GuideCategoryId } from '../domain/services/markdown-guide';
 
 export interface ActiveDocumentControls {
   readonly docId: string;
@@ -16,6 +17,7 @@ export interface ActiveDocumentControls {
   readonly onExportMarkdown: () => void;
   readonly onExportPdf: () => void;
   readonly onOpenShare: () => void;
+  readonly onInsertSnippet?: (markdown: string) => void;
 }
 
 export interface EditorLayoutContextValue {
@@ -33,6 +35,7 @@ export interface EditorLayoutContextValue {
   ) => Promise<Folder | null>;
   readonly openImportModal: (folderId?: string | null) => void;
   readonly openShareModal: (docId: string, docTitle: string) => void;
+  readonly openHelpModal: (category?: GuideCategoryId) => void;
   readonly syncDocumentInList: (doc: {
     readonly id: string;
     readonly title: string;

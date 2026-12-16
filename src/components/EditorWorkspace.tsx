@@ -49,6 +49,7 @@ interface EditorWorkspaceProps {
   readonly theme: ThemeMode;
   readonly isOnline?: boolean;
   readonly onToast?: (type: 'success' | 'error', message: string) => void;
+  readonly editorHandleRef?: React.RefObject<CodeMirrorEditorHandle | null>;
 }
 
 const BLOCK_STYLE_OPTIONS: ReadonlyArray<{
@@ -171,8 +172,10 @@ export const EditorWorkspace: React.FC<EditorWorkspaceProps> = ({
   theme,
   isOnline = true,
   onToast,
+  editorHandleRef,
 }) => {
-  const editorRef = useRef<CodeMirrorEditorHandle | null>(null);
+  const internalEditorRef = useRef<CodeMirrorEditorHandle | null>(null);
+  const editorRef = editorHandleRef ?? internalEditorRef;
   const imageInputRef = useRef<HTMLInputElement | null>(null);
   const segmentedRef = useRef<HTMLDivElement | null>(null);
   const modeButtonRefs = useRef<Record<ViewMode, HTMLButtonElement | null>>({
