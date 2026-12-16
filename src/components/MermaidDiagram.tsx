@@ -26,6 +26,7 @@ export const MermaidDiagram: React.FC<MermaidDiagramProps> = ({ chart, theme }) 
 
     async function renderChart() {
       dispatch({ type: 'RENDER_START' });
+      const renderId = `mermaid-${uniqueId}-${Date.now()}`;
       try {
         const mermaidModule = await import('mermaid');
         const mermaid = mermaidModule.default;
@@ -33,14 +34,13 @@ export const MermaidDiagram: React.FC<MermaidDiagramProps> = ({ chart, theme }) 
         mermaid.initialize({
           startOnLoad: false,
           securityLevel: 'strict',
+          suppressErrorRendering: true,
           theme: theme === 'dark' ? 'dark' : 'neutral',
           fontFamily: 'Instrument Sans, system-ui, sans-serif',
         });
 
-        const { svg } = await mermaid.render(
-          `mermaid-${uniqueId}-${Date.now()}`,
-          trimmed,
-        );
+        await mermaid.parse(trimmed);
+        const { svg } = await mermaid.render(renderId, trimmed);
 
         if (!cancelled) {
           dispatch({ type: 'RENDER_SUCCESS', svg });
@@ -52,6 +52,11 @@ export const MermaidDiagram: React.FC<MermaidDiagramProps> = ({ chart, theme }) 
             message:
               err instanceof Error ? err.message : 'Check the diagram text and try again.',
           });
+        }
+      } finally {
+        if (typeof document !== 'undefined') {
+          document.getElementById(renderId)?.remove();
+          document.getElementById(`d${renderId}`)?.remove();
         }
       }
     }
