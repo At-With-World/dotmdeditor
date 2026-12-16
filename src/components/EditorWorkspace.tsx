@@ -55,6 +55,8 @@ const BLOCK_STYLE_OPTIONS: ReadonlyArray<{
   readonly action: BlockTextStyle;
   readonly label: string;
   readonly syntax: string;
+  readonly hierarchy?: string;
+  readonly indentClass?: string;
   readonly previewClass: string;
   readonly icon: React.ComponentType<{ className?: string; strokeWidth?: number }>;
 }> = [
@@ -69,42 +71,54 @@ const BLOCK_STYLE_OPTIONS: ReadonlyArray<{
     action: 'heading1',
     label: 'Heading 1',
     syntax: '#',
-    previewClass: 'text-base font-semibold',
+    hierarchy: 'A.',
+    indentClass: 'pl-0',
+    previewClass: 'font-serif text-base font-semibold',
     icon: Heading1,
   },
   {
     action: 'heading2',
     label: 'Heading 2',
     syntax: '##',
-    previewClass: 'text-sm font-semibold',
+    hierarchy: '1.',
+    indentClass: 'pl-1.5',
+    previewClass: 'font-serif text-sm font-medium',
     icon: Heading2,
   },
   {
     action: 'heading3',
     label: 'Heading 3',
     syntax: '###',
-    previewClass: 'text-[13px] font-semibold',
+    hierarchy: 'a.',
+    indentClass: 'pl-3',
+    previewClass: 'font-serif text-[13px] font-medium',
     icon: Heading3,
   },
   {
     action: 'heading4',
     label: 'Heading 4',
     syntax: '####',
-    previewClass: 'text-xs font-semibold',
+    hierarchy: '1)',
+    indentClass: 'pl-4',
+    previewClass: 'font-sans text-xs font-semibold',
     icon: Heading4,
   },
   {
     action: 'heading5',
     label: 'Heading 5',
     syntax: '#####',
-    previewClass: 'text-xs font-medium',
+    hierarchy: 'a)',
+    indentClass: 'pl-5',
+    previewClass: 'font-sans text-xs font-medium',
     icon: Heading5,
   },
   {
     action: 'heading6',
     label: 'Heading 6',
     syntax: '######',
-    previewClass: 'text-[11px] font-medium uppercase tracking-wide',
+    hierarchy: '(1)',
+    indentClass: 'pl-6',
+    previewClass: 'font-mono text-[11px] font-semibold uppercase tracking-wide',
     icon: Heading6,
   },
 ];
@@ -336,10 +350,18 @@ export const EditorWorkspace: React.FC<EditorWorkspaceProps> = ({
                 <div
                   role="menu"
                   aria-label="Text style options"
-                  className="absolute left-0 mt-1.5 w-48 rounded-xl border border-border-light dark:border-border-dark bg-surface-light dark:bg-surface-dark shadow-lg py-1 z-50 micro-slide-down"
+                  className="absolute left-0 mt-1.5 w-60 rounded-xl border border-border-light dark:border-border-dark bg-surface-light dark:bg-surface-dark shadow-lg py-1 z-50 micro-slide-down"
                 >
                   {BLOCK_STYLE_OPTIONS.map(
-                    ({ action, label, syntax, previewClass, icon: Icon }) => (
+                    ({
+                      action,
+                      label,
+                      syntax,
+                      hierarchy,
+                      indentClass,
+                      previewClass,
+                      icon: Icon,
+                    }) => (
                       <button
                         key={action}
                         type="button"
@@ -350,11 +372,16 @@ export const EditorWorkspace: React.FC<EditorWorkspaceProps> = ({
                         }}
                         className="w-full px-3 py-1.5 text-left flex items-center justify-between gap-2 text-text-primary-light dark:text-text-primary-dark hover:bg-surface-muted-light dark:hover:bg-surface-muted-dark transition-colors cursor-pointer"
                       >
-                        <span className="flex items-center gap-2 min-w-0">
+                        <span className={`flex items-center gap-1.5 min-w-0 ${indentClass ?? ''}`}>
                           <Icon
                             className="w-3.5 h-3.5 text-text-secondary-light dark:text-text-secondary-dark shrink-0"
                             strokeWidth={1.5}
                           />
+                          {hierarchy && (
+                            <span className="text-brand-500 dark:text-accent-soft font-medium text-xs tabular-nums shrink-0">
+                              {hierarchy}
+                            </span>
+                          )}
                           <span className={`${previewClass} truncate`}>{label}</span>
                         </span>
                         <span className="font-mono text-[10px] text-text-muted-light dark:text-text-muted-dark shrink-0">

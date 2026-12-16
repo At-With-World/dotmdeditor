@@ -308,6 +308,7 @@ export const MarkdownPreview: React.FC<MarkdownPreviewProps> = ({
 
       {parsed.bodyContent.trim() ? (
         <article
+          data-force-light={forceLight ? 'true' : undefined}
           className={`prose prose-stone ${
             forceLight ? '' : 'dark:prose-invert'
           } prose-editorial max-w-none prose-p:leading-relaxed prose-a:text-brand-500 ${
@@ -324,7 +325,7 @@ export const MarkdownPreview: React.FC<MarkdownPreviewProps> = ({
                 const id = slugifyHeading(extractPlainText(children));
                 return (
                   <h1 id={id || undefined} {...props}>
-                    {children}
+                    <span className="heading-text">{children}</span>
                   </h1>
                 );
               },
@@ -332,7 +333,7 @@ export const MarkdownPreview: React.FC<MarkdownPreviewProps> = ({
                 const id = slugifyHeading(extractPlainText(children));
                 return (
                   <h2 id={id || undefined} {...props}>
-                    {children}
+                    <span className="heading-text">{children}</span>
                   </h2>
                 );
               },
@@ -340,7 +341,7 @@ export const MarkdownPreview: React.FC<MarkdownPreviewProps> = ({
                 const id = slugifyHeading(extractPlainText(children));
                 return (
                   <h3 id={id || undefined} {...props}>
-                    {children}
+                    <span className="heading-text">{children}</span>
                   </h3>
                 );
               },
@@ -348,7 +349,7 @@ export const MarkdownPreview: React.FC<MarkdownPreviewProps> = ({
                 const id = slugifyHeading(extractPlainText(children));
                 return (
                   <h4 id={id || undefined} {...props}>
-                    {children}
+                    <span className="heading-text">{children}</span>
                   </h4>
                 );
               },
@@ -356,7 +357,7 @@ export const MarkdownPreview: React.FC<MarkdownPreviewProps> = ({
                 const id = slugifyHeading(extractPlainText(children));
                 return (
                   <h5 id={id || undefined} {...props}>
-                    {children}
+                    <span className="heading-text">{children}</span>
                   </h5>
                 );
               },
@@ -364,7 +365,7 @@ export const MarkdownPreview: React.FC<MarkdownPreviewProps> = ({
                 const id = slugifyHeading(extractPlainText(children));
                 return (
                   <h6 id={id || undefined} {...props}>
-                    {children}
+                    <span className="heading-text">{children}</span>
                   </h6>
                 );
               },
