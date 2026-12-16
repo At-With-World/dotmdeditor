@@ -179,6 +179,39 @@ export function slugifyHeading(text: string): string {
     .replace(/^-+|-+$/g, '');
 }
 
+export type BlockTextStyle =
+  | 'paragraph'
+  | 'heading1'
+  | 'heading2'
+  | 'heading3'
+  | 'heading4'
+  | 'heading5'
+  | 'heading6';
+
+const BLOCK_STYLE_PREFIX: Record<BlockTextStyle, string> = {
+  paragraph: '',
+  heading1: '# ',
+  heading2: '## ',
+  heading3: '### ',
+  heading4: '#### ',
+  heading5: '##### ',
+  heading6: '###### ',
+};
+
+export function applyBlockHeadingPrefix(
+  lineText: string,
+  style: BlockTextStyle,
+): { readonly text: string; readonly cursorDelta: number } {
+  const existingMatch = /^(#{1,6}\s+)/.exec(lineText);
+  const existingPrefix = existingMatch?.[1] ?? '';
+  const nextPrefix = BLOCK_STYLE_PREFIX[style];
+  const rest = lineText.slice(existingPrefix.length);
+  return {
+    text: `${nextPrefix}${rest}`,
+    cursorDelta: nextPrefix.length - existingPrefix.length,
+  };
+}
+
 export function createStarterMarkdown(
   title: string,
   authorName: string,

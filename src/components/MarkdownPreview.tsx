@@ -18,6 +18,7 @@ import {
   type CodeTokenType,
 } from '../domain/services/code-highlight';
 import { parseFrontmatter, slugifyHeading } from '../domain/services/markdown';
+import { remarkUnderline } from '../domain/services/remark-underline';
 import { useClipboardCopy } from '../lib/use-clipboard';
 import { MermaidDiagram } from './MermaidDiagram';
 import type { ThemeMode } from '../domain/entities/ui';
@@ -316,7 +317,7 @@ export const MarkdownPreview: React.FC<MarkdownPreviewProps> = ({
           } prose-blockquote:not-italic prose-pre:bg-canvas-dark prose-pre:text-text-primary-dark prose-pre:rounded-xl prose-code:before:content-none prose-code:after:content-none`}
         >
           <ReactMarkdown
-            remarkPlugins={[remarkGfm, remarkMath]}
+            remarkPlugins={[remarkGfm, remarkMath, remarkUnderline]}
             rehypePlugins={[rehypeKatex]}
             components={{
               h1({ children, ...props }) {
@@ -365,6 +366,13 @@ export const MarkdownPreview: React.FC<MarkdownPreviewProps> = ({
                   <h6 id={id || undefined} {...props}>
                     {children}
                   </h6>
+                );
+              },
+              u({ children, ...props }) {
+                return (
+                  <u className="underline underline-offset-4 decoration-1" {...props}>
+                    {children}
+                  </u>
                 );
               },
               a({ href, children, ...props }) {

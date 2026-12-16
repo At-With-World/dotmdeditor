@@ -14,11 +14,16 @@ import {
 } from '@codemirror/language';
 import { tags } from '@lezer/highlight';
 import type { CursorPosition, ThemeMode } from '../domain/entities/ui';
+import {
+  applyBlockHeadingPrefix,
+  type BlockTextStyle,
+} from '../domain/services/markdown';
 
 export type FormatAction =
-  | 'heading'
+  | BlockTextStyle
   | 'bold'
   | 'italic'
+  | 'underline'
   | 'strikethrough'
   | 'list'
   | 'orderedList'
@@ -149,11 +154,19 @@ export const CodeMirrorEditor: React.FC<CodeMirrorEditorProps> = ({
         let cursorOffset = 0;
 
         switch (action) {
-          case 'heading': {
+          case 'paragraph':
+          case 'heading1':
+          case 'heading2':
+          case 'heading3':
+          case 'heading4':
+          case 'heading5':
+          case 'heading6': {
             const line = view.state.doc.lineAt(from);
+            const { text, cursorDelta } = applyBlockHeadingPrefix(line.text, action);
+            const nextAnchor = Math.max(line.from, from + cursorDelta);
             view.dispatch({
-              changes: { from: line.from, to: line.from, insert: '## ' },
-              selection: { anchor: from + 3 },
+              changes: { from: line.from, to: line.to, insert: text },
+              selection: { anchor: nextAnchor },
             });
             view.focus();
             return;
@@ -168,6 +181,12 @@ export const CodeMirrorEditor: React.FC<CodeMirrorEditorProps> = ({
             const inner = selected || 'italic text';
             insert = `*${inner}*`;
             cursorOffset = selected ? insert.length : 1;
+            break;
+          }
+          case 'underline': {
+            const inner = selected || 'underlined text';
+            insert = `<u>${inner}</u>`;
+            cursorOffset = selected ? insert.length : 3;
             break;
           }
           case 'strikethrough': {

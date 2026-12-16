@@ -1,7 +1,12 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { tokenizeCode } from '../code-highlight.ts';
-import { sanitizeFilename, slugifyHeading } from '../markdown.ts';
+import {
+  applyBlockHeadingPrefix,
+  sanitizeFilename,
+  slugifyHeading,
+} from '../markdown.ts';
+import { remarkUnderline, type MdastNode } from '../remark-underline.ts';
 
 describe('markdown & code-highlight domain services', () => {
   it('tokenizes JavaScript code while preserving exact source text', () => {
@@ -37,5 +42,58 @@ describe('markdown & code-highlight domain services', () => {
     assert.equal(sanitizeFilename('My Report.md'), 'my-report.md');
     assert.equal(sanitizeFilename('My Report.pdf', 'pdf'), 'my-report.pdf');
     assert.equal(sanitizeFilename('   ', 'pdf'), 'untitled-note.pdf');
+  });
+
+  it('applies and replaces Heading 1–6 and Paragraph prefixes cleanly', () => {
+    assert.deepEqual(applyBlockHeadingPrefix('Hello world', 'heading1'), {
+      text: '# Hello world',
+      cursorDelta: 2,
+    });
+    assert.deepEqual(applyBlockHeadingPrefix('# Hello world', 'heading6'), {
+      text: '###### Hello world',
+      cursorDelta: 5,
+    });
+    assert.deepEqual(applyBlockHeadingPrefix('### Section', 'heading2'), {
+      text: '## Section',
+      cursorDelta: -1,
+    });
+    assert.deepEqual(applyBlockHeadingPrefix('#### Sub', 'paragraph'), {
+      text: 'Sub',
+      cursorDelta: -5,
+    });
+    assert.deepEqual(applyBlockHeadingPrefix('Plain paragraph', 'paragraph'), {
+      text: 'Plain paragraph',
+      cursorDelta: 0,
+    });
+  });
+
+  it('transforms <u>...</u> into safe underline mdast nodes without touching other HTML', () => {
+    const tree: MdastNode = {
+      type: 'root',
+      children: [
+        {
+          type: 'paragraph',
+          children: [
+            { type: 'text', value: 'Hello ' },
+            { type: 'html', value: '<u>' },
+            { type: 'text', value: 'world' },
+            { type: 'html', value: '</u>' },
+            { type: 'html', value: '<script>' },
+            { type: 'text', value: 'x' },
+            { type: 'html', value: '</script>' },
+          ],
+        },
+      ],
+    };
+
+    remarkUnderline()(tree);
+    const pChildren = tree.children?.[0]?.children ?? [];
+    assert.equal(pChildren[0]?.type, 'text');
+    assert.equal(pChildren[1]?.type, 'underline');
+    assert.equal(pChildren[1]?.data?.hName, 'u');
+    assert.equal(pChildren[1]?.children?.[0]?.value, 'world');
+    // Unrelated HTML tags remain untouched as raw html nodes (escaped by react-markdown)
+    assert.equal(pChildren[2]?.type, 'html');
+    assert.equal(pChildren[2]?.value, '<script>');
   });
 });
