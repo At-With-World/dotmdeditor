@@ -39,6 +39,7 @@ import { HeaderNav } from '../components/HeaderNav';
 import { DocSidebar } from '../components/DocSidebar';
 import { HelpModal } from '../components/HelpModal';
 import { ImportModal, type ImportCompleteSummary } from '../components/ImportModal';
+import { McpConnectModal } from '../components/McpConnectModal';
 import { ShareModal } from '../components/ShareModal';
 import { ToastContainer, type ToastMessage } from '../components/Toast';
 import {
@@ -92,6 +93,7 @@ function EditorLayout() {
     readonly isOpen: boolean;
     readonly folderId: string | null;
   }>({ isOpen: false, folderId: null });
+  const [isMcpModalOpen, setIsMcpModalOpen] = useState(false);
   const [helpModalState, dispatchHelpModal] = useReducer(
     helpModalReducer,
     INITIAL_HELP_MODAL_STATE,
@@ -590,6 +592,7 @@ function EditorLayout() {
           onExportMarkdown={() => activeControls?.onExportMarkdown()}
           onExportPdf={() => activeControls?.onExportPdf()}
           onOpenShare={() => activeControls?.onOpenShare()}
+          onOpenMcp={() => setIsMcpModalOpen(true)}
           onOpenHelp={() => openHelpModal()}
           onLogout={() => void handleLogout()}
         />
@@ -654,6 +657,13 @@ function EditorLayout() {
           isOnline={isOnline}
           onClose={closeImportModal}
           onImportSuccess={handleImportSuccess}
+        />
+
+        <McpConnectModal
+          isOpen={isMcpModalOpen}
+          isOnline={isOnline}
+          onClose={() => setIsMcpModalOpen(false)}
+          onToast={pushToast}
         />
 
         <HelpModal

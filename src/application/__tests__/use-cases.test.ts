@@ -1,23 +1,34 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
+import type { ApiTokenRecord } from '../../domain/entities/api-token.ts';
 import type { MarkdownDocument } from '../../domain/entities/document.ts';
 import type { Folder } from '../../domain/entities/folder.ts';
 import type { DocumentShareRecord } from '../../domain/entities/share.ts';
+import type { ApiTokenRepository } from '../../domain/repositories/api-token-repository.ts';
 import type { DocumentRepository } from '../../domain/repositories/document-repository.ts';
 import type { FolderRepository } from '../../domain/repositories/folder-repository.ts';
-import type { Clock, IdGenerator, TokenGenerator } from '../../domain/repositories/ports.ts';
+import type {
+  Clock,
+  IdGenerator,
+  SecretHasher,
+  TokenGenerator,
+} from '../../domain/repositories/ports.ts';
 import type { ShareRepository } from '../../domain/repositories/share-repository.ts';
+import { createApiTokenUseCases } from '../api-tokens/api-token.use-cases.ts';
 import { createDocumentUseCases } from '../documents/document.use-cases.ts';
 import { createFolderUseCases } from '../folders/folder.use-cases.ts';
 import { createImportUseCases } from '../imports/import.use-cases.ts';
+import { createMcpUseCases } from '../mcp/mcp.use-cases.ts';
 import { createShareUseCases } from '../shares/share.use-cases.ts';
 
 function createInMemoryEnv() {
   const docs = new Map<string, MarkdownDocument>();
   const folders = new Map<string, Folder>();
   const shares = new Map<string, DocumentShareRecord>();
+  const apiTokens = new Map<string, ApiTokenRecord>();
   let idCounter = 1;
   let tokenCounter = 1;
+  let apiTokenCounter = 1;
   let nowMs = Date.parse('2026-06-01T12:00:00.000Z');
 
   const clock: Clock = {
@@ -30,6 +41,12 @@ function createInMemoryEnv() {
   const idGenerator: IdGenerator = { nextId: () => `id-${idCounter++}` };
   const tokenGenerator: TokenGenerator = {
     generateShareToken: () => `token_${String(tokenCounter++).padStart(26, '0')}`,
+    generateApiToken: () => `dmd_${String(apiTokenCounter++).padStart(28, 'a')}`,
+  };
+  const secretHasher: SecretHasher = {
+    async sha256Hex(value: string) {
+      return `sha256:${value}`;
+    },
   };
 
   const documentRepo: DocumentRepository = {
@@ -210,6 +227,30 @@ function createInMemoryEnv() {
     },
   };
 
+  const apiTokenRepo: ApiTokenRepository = {
+    async listByUser(userId) {
+      return [...apiTokens.values()]
+        .filter((t) => t.userId === userId)
+        .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+    },
+    async findByTokenHash(tokenHash) {
+      return [...apiTokens.values()].find((t) => t.tokenHash === tokenHash) ?? null;
+    },
+    async create(record) {
+      apiTokens.set(record.id, record);
+    },
+    async touchLastUsed(p) {
+      const t = apiTokens.get(p.id);
+      if (t) apiTokens.set(p.id, { ...t, lastUsedAt: p.lastUsedAt });
+    },
+    async revokeForUser(p) {
+      const t = apiTokens.get(p.id);
+      if (!t || t.userId !== p.userId || t.revokedAt !== null) return false;
+      apiTokens.set(p.id, { ...t, revokedAt: p.revokedAt });
+      return true;
+    },
+  };
+
   return {
     advanceMs,
     documents: createDocumentUseCases({ documentRepo, folderRepo, idGenerator, clock }),
@@ -218,6 +259,21 @@ function createInMemoryEnv() {
     shares: createShareUseCases({
       shareRepo,
       documentRepo,
+      tokenGenerator,
+      idGenerator,
+      clock,
+    }),
+    apiTokens: createApiTokenUseCases({
+      apiTokenRepo,
+      tokenGenerator,
+      secretHasher,
+      idGenerator,
+      clock,
+    }),
+    mcp: createMcpUseCases({
+      documentRepo,
+      folderRepo,
+      shareRepo,
       tokenGenerator,
       idGenerator,
       clock,
@@ -466,5 +522,204 @@ describe('Application Use Cases (Clean Architecture, in-memory ports)', () => {
         }),
       /Target folder not found/,
     );
+  });
+
+  it('creates, authenticates, expires, and revokes Personal Access Tokens', async () => {
+    const env = createInMemoryEnv();
+
+    const created = await env.apiTokens.createToken('u1', {
+      name: 'Antigravity',
+      scopes: ['docs:read', 'docs:write'],
+      expiry: '30d',
+    });
+
+    assert.ok(created.plaintextToken.startsWith('dmd_'));
+    assert.equal(created.token.name, 'Antigravity');
+    assert.deepEqual(created.token.scopes, ['docs:read', 'docs:write']);
+    assert.ok(created.token.expiresAt !== null);
+
+    // Authenticates valid token & updates lastUsedAt
+    const actor = await env.apiTokens.authenticateToken(created.plaintextToken);
+    assert.equal(actor?.userId, 'u1');
+    assert.deepEqual(actor?.scopes, ['docs:read', 'docs:write']);
+
+    // Rejects unknown token
+    assert.equal(
+      await env.apiTokens.authenticateToken('dmd_invalid_token_value_123456789'),
+      null,
+    );
+
+    // Cross-user revoke fails
+    await assert.rejects(
+      () => env.apiTokens.revokeToken('u2', created.token.id),
+      /not found/,
+    );
+
+    // Owner revoke succeeds and immediately invalidates token
+    await env.apiTokens.revokeToken('u1', created.token.id);
+    assert.equal(await env.apiTokens.authenticateToken(created.plaintextToken), null);
+
+    // Expiry check
+    const expiring = await env.apiTokens.createToken('u1', {
+      name: 'Short-lived',
+      scopes: ['docs:read'],
+      expiry: '30d',
+    });
+    env.advanceMs(31 * 24 * 60 * 60 * 1000);
+    assert.equal(await env.apiTokens.authenticateToken(expiring.plaintextToken), null);
+  });
+
+  it('handles MCP initialize, scope-filtered tools/list, upsert_document, append, search, and share', async () => {
+    const env = createInMemoryEnv();
+    const origin = 'https://dotmdeditor.atwithworld.com';
+
+    const readOnlyActor = {
+      userId: 'u1',
+      tokenId: 't-ro',
+      scopes: ['docs:read'] as const,
+    };
+    const fullActor = {
+      userId: 'u1',
+      tokenId: 't-rw',
+      scopes: ['docs:read', 'docs:write', 'shares:write'] as const,
+    };
+
+    // initialize
+    const initRes = await env.mcp.handleJsonRpcMessage(fullActor, origin, {
+      jsonrpc: '2.0',
+      id: 1,
+      method: 'initialize',
+      params: { protocolVersion: '2025-03-26' },
+    });
+    assert.ok(initRes && 'result' in initRes);
+
+    // notifications return null (HTTP 202)
+    const notifRes = await env.mcp.handleJsonRpcMessage(fullActor, origin, {
+      jsonrpc: '2.0',
+      method: 'notifications/initialized',
+    });
+    assert.equal(notifRes, null);
+
+    // Read-only token only sees docs:read tools and is blocked from create_document
+    const roList = await env.mcp.handleJsonRpcMessage(readOnlyActor, origin, {
+      jsonrpc: '2.0',
+      id: 2,
+      method: 'tools/list',
+    });
+    assert.ok(roList && 'result' in roList);
+    const roTools = (roList.result as { tools: Array<{ name: string }> }).tools.map(
+      (t) => t.name,
+    );
+    assert.equal(roTools.includes('list_documents'), true);
+    assert.equal(roTools.includes('create_document'), false);
+
+    const deniedCall = await env.mcp.handleJsonRpcMessage(readOnlyActor, origin, {
+      jsonrpc: '2.0',
+      id: 3,
+      method: 'tools/call',
+      params: {
+        name: 'create_document',
+        arguments: { title: 'Blocked', rawContent: '# Nope' },
+      },
+    });
+    assert.ok(deniedCall && 'result' in deniedCall);
+    assert.equal((deniedCall.result as { isError?: boolean }).isError, true);
+
+    // upsert_document creates nested folders & document on first call
+    const upsert1 = await env.mcp.handleJsonRpcMessage(fullActor, origin, {
+      jsonrpc: '2.0',
+      id: 4,
+      method: 'tools/call',
+      params: {
+        name: 'upsert_document',
+        arguments: {
+          title: 'Architecture RFC',
+          folderPath: 'Engineering/Specs',
+          rawContent: '---\ntags: [mcp, architecture]\n---\n# Initial RFC',
+        },
+      },
+    });
+    assert.ok(upsert1 && 'result' in upsert1);
+    const createdPayload = JSON.parse(
+      (upsert1.result as { content: Array<{ text: string }> }).content[0]!.text,
+    );
+    assert.equal(createdPayload.action, 'created');
+    assert.equal(createdPayload.folderPath, 'Engineering/Specs');
+    assert.equal(
+      createdPayload.editorUrl,
+      `${origin}/editor/${createdPayload.id}`,
+    );
+
+    // Second upsert with same folderPath + title updates instead of duplicating
+    const upsert2 = await env.mcp.handleJsonRpcMessage(fullActor, origin, {
+      jsonrpc: '2.0',
+      id: 5,
+      method: 'tools/call',
+      params: {
+        name: 'upsert_document',
+        arguments: {
+          title: 'Architecture RFC',
+          folderPath: 'Engineering/Specs',
+          rawContent: '---\ntags: [mcp, architecture]\n---\n# Updated RFC',
+        },
+      },
+    });
+    assert.ok(upsert2 && 'result' in upsert2);
+    const updatedPayload = JSON.parse(
+      (upsert2.result as { content: Array<{ text: string }> }).content[0]!.text,
+    );
+    assert.equal(updatedPayload.action, 'updated');
+    assert.equal(updatedPayload.id, createdPayload.id);
+
+    // update_document with appendContent
+    await env.mcp.handleJsonRpcMessage(fullActor, origin, {
+      jsonrpc: '2.0',
+      id: 6,
+      method: 'tools/call',
+      params: {
+        name: 'update_document',
+        arguments: {
+          id: createdPayload.id,
+          appendContent: '## Appendix\nAdded by agent.',
+        },
+      },
+    });
+
+    // search_documents finds appended text
+    const searchRes = await env.mcp.handleJsonRpcMessage(fullActor, origin, {
+      jsonrpc: '2.0',
+      id: 7,
+      method: 'tools/call',
+      params: {
+        name: 'search_documents',
+        arguments: { query: 'Appendix', folderPath: 'Engineering' },
+      },
+    });
+    assert.ok(searchRes && 'result' in searchRes);
+    const searchPayload = JSON.parse(
+      (searchRes.result as { content: Array<{ text: string }> }).content[0]!.text,
+    );
+    assert.equal(searchPayload.count, 1);
+    assert.equal(searchPayload.results[0].id, createdPayload.id);
+
+    // create_share_link returns public share URL
+    const shareRes = await env.mcp.handleJsonRpcMessage(fullActor, origin, {
+      jsonrpc: '2.0',
+      id: 8,
+      method: 'tools/call',
+      params: {
+        name: 'create_share_link',
+        arguments: {
+          documentId: createdPayload.id,
+          expiry: '7d',
+          allowDownload: true,
+        },
+      },
+    });
+    assert.ok(shareRes && 'result' in shareRes);
+    const sharePayload = JSON.parse(
+      (shareRes.result as { content: Array<{ text: string }> }).content[0]!.text,
+    );
+    assert.ok(sharePayload.shareUrl.startsWith(`${origin}/s/`));
   });
 });

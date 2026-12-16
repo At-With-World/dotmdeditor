@@ -1,18 +1,44 @@
-import type { Clock, IdGenerator, TokenGenerator } from '../../domain/repositories/ports';
+import { API_TOKEN_PREFIX } from '../../domain/entities/api-token';
+import type {
+  Clock,
+  IdGenerator,
+  SecretHasher,
+  TokenGenerator,
+} from '../../domain/repositories/ports';
+
+function randomBase64Url(byteLength: number): string {
+  const bytes = new Uint8Array(byteLength);
+  crypto.getRandomValues(bytes);
+  let binary = '';
+  for (const byte of bytes) {
+    binary += String.fromCharCode(byte);
+  }
+  return btoa(binary).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/g, '');
+}
 
 /**
- * Generates a cryptographically strong 192-bit URL-safe token (32 base64url chars).
- * Completely independent from internal document IDs to prevent enumeration/IDOR.
+ * Generates cryptographically strong 192-bit URL-safe tokens (32 base64url chars).
+ * Completely independent from internal IDs to prevent enumeration/IDOR.
  */
 export const webCryptoTokenGenerator: TokenGenerator = {
   generateShareToken(): string {
-    const bytes = new Uint8Array(24);
-    crypto.getRandomValues(bytes);
-    let binary = '';
+    return randomBase64Url(24);
+  },
+  generateApiToken(): string {
+    return `${API_TOKEN_PREFIX}${randomBase64Url(24)}`;
+  },
+};
+
+export const webCryptoSecretHasher: SecretHasher = {
+  async sha256Hex(value: string): Promise<string> {
+    const encoded = new TextEncoder().encode(value);
+    const digest = await crypto.subtle.digest('SHA-256', encoded);
+    const bytes = new Uint8Array(digest);
+    let hex = '';
     for (const byte of bytes) {
-      binary += String.fromCharCode(byte);
+      hex += byte.toString(16).padStart(2, '0');
     }
-    return btoa(binary).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/g, '');
+    return hex;
   },
 };
 

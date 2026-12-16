@@ -9,6 +9,7 @@ import {
   LogOut,
   PanelLeft,
   PanelLeftClose,
+  Plug,
   Save,
   Share2,
 } from 'lucide-react';
@@ -35,6 +36,7 @@ interface HeaderNavProps {
   readonly onExportMarkdown: () => void;
   readonly onExportPdf: () => void;
   readonly onOpenShare: () => void;
+  readonly onOpenMcp: () => void;
   readonly onOpenHelp: () => void;
   readonly onLogout: () => void;
 }
@@ -57,6 +59,7 @@ export const HeaderNav: React.FC<HeaderNavProps> = ({
   onExportMarkdown,
   onExportPdf,
   onOpenShare,
+  onOpenMcp,
   onOpenHelp,
   onLogout,
 }) => {
@@ -217,6 +220,17 @@ export const HeaderNav: React.FC<HeaderNavProps> = ({
             />
           </>
         )}
+
+        <button
+          type="button"
+          onClick={onOpenMcp}
+          className="h-8 inline-flex items-center gap-1.5 px-2 sm:px-2.5 rounded-lg text-xs font-medium text-text-secondary-light dark:text-text-secondary-dark hover:bg-surface-muted-light dark:hover:bg-surface-muted-dark hover:text-text-primary-light dark:hover:text-text-primary-dark micro-press cursor-pointer"
+          title="Connect AI Agents via MCP"
+          aria-label="Connect AI Agents via MCP"
+        >
+          <Plug className="w-4 h-4" strokeWidth={1.5} />
+          <span className="hidden lg:inline">MCP</span>
+        </button>
 
         <button
           type="button"

@@ -5,10 +5,11 @@ import {
   index,
   type AnySQLiteColumn,
 } from 'drizzle-orm/sqlite-core';
+import type { ApiTokenScope } from '../../domain/entities/api-token';
 import type { FrontmatterData, JsonValue } from '../../domain/entities/document';
 import type { ViewMode } from '../../domain/entities/ui';
 
-export type { FrontmatterData, JsonValue, ViewMode };
+export type { ApiTokenScope, FrontmatterData, JsonValue, ViewMode };
 
 export const user = sqliteTable('user', {
   id: text('id').primaryKey(),
@@ -130,7 +131,32 @@ export const documentShares = sqliteTable(
   ],
 );
 
+export const apiTokens = sqliteTable(
+  'api_tokens',
+  {
+    id: text('id').primaryKey(),
+    userId: text('user_id')
+      .notNull()
+      .references(() => user.id, { onDelete: 'cascade' }),
+    name: text('name').notNull(),
+    tokenPrefix: text('token_prefix').notNull(),
+    tokenHash: text('token_hash').notNull().unique(),
+    scopes: text('scopes', { mode: 'json' })
+      .$type<ApiTokenScope[]>()
+      .notNull(),
+    expiresAt: text('expires_at'),
+    lastUsedAt: text('last_used_at'),
+    revokedAt: text('revoked_at'),
+    createdAt: text('created_at').notNull(),
+  },
+  (table) => [
+    index('idx_api_tokens_user_id').on(table.userId),
+    index('idx_api_tokens_token_hash').on(table.tokenHash),
+  ],
+);
+
 export type UserEntity = typeof user.$inferSelect;
 export type FolderEntity = typeof folders.$inferSelect;
 export type MarkdownDocumentEntity = typeof markdownDocuments.$inferSelect;
 export type DocumentShareEntity = typeof documentShares.$inferSelect;
+export type ApiTokenEntity = typeof apiTokens.$inferSelect;

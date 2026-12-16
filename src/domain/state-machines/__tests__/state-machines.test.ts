@@ -12,6 +12,10 @@ import {
   shareModalReducer,
 } from '../share-modal.machine.ts';
 import {
+  apiTokensModalReducer,
+  createInitialApiTokensModalState,
+} from '../api-tokens-modal.machine.ts';
+import {
   INITIAL_SIDEBAR_INTERACTION_STATE,
   sidebarInteractionReducer,
 } from '../sidebar-interaction.machine.ts';
@@ -557,5 +561,72 @@ describe('tableFilterReducer & matchesColumnFilters', () => {
     // Missing cell treated as empty string
     assert.equal(matchesColumnFilters(['OnlyOne'], { 2: 'foo' }), false);
     assert.equal(matchesColumnFilters(['OnlyOne'], { 2: '   ' }), true);
+  });
+});
+
+describe('ApiTokensModal FSM', () => {
+  it('handles open, load, create, scope guard, and revoke transitions cleanly', () => {
+    let state = createInitialApiTokensModalState();
+    assert.equal(state.status, 'closed');
+
+    state = apiTokensModalReducer(state, { type: 'OPEN' });
+    assert.equal(state.status, 'loading');
+
+    state = apiTokensModalReducer(state, { type: 'LOAD_SUCCESS', tokens: [] });
+    assert.equal(state.status, 'ready');
+    assert.deepEqual(state.createForm.scopes, ['docs:read', 'docs:write']);
+
+    // Cannot uncheck the very last remaining scope
+    state = apiTokensModalReducer(state, {
+      type: 'TOGGLE_SCOPE',
+      scope: 'docs:write',
+    });
+    assert.equal(state.status, 'ready');
+    assert.deepEqual(state.createForm.scopes, ['docs:read']);
+    state = apiTokensModalReducer(state, {
+      type: 'TOGGLE_SCOPE',
+      scope: 'docs:read',
+    });
+    assert.equal(state.status, 'ready');
+    assert.deepEqual(state.createForm.scopes, ['docs:read']);
+
+    // Create token flow
+    state = apiTokensModalReducer(state, { type: 'SET_NAME', name: 'Antigravity' });
+    state = apiTokensModalReducer(state, { type: 'CREATE_START' });
+    assert.equal(state.status, 'ready');
+    assert.equal(state.isCreating, true);
+
+    const createdToken = {
+      token: {
+        id: 'tok-1',
+        name: 'Antigravity',
+        tokenPrefix: 'dmd_abcdef12',
+        scopes: ['docs:read', 'docs:write'] as const,
+        expiresAt: null,
+        lastUsedAt: null,
+        revokedAt: null,
+        createdAt: '2026-06-01T12:00:00.000Z',
+      },
+      plaintextToken: 'dmd_abcdef1234567890abcdef1234567890',
+    };
+    state = apiTokensModalReducer(state, {
+      type: 'CREATE_SUCCESS',
+      created: createdToken,
+    });
+    assert.equal(state.status, 'ready');
+    assert.equal(state.isCreating, false);
+    assert.equal(state.tokens.length, 1);
+    assert.equal(state.newlyCreatedToken?.plaintextToken, createdToken.plaintextToken);
+
+    // Revoking the newly created token also clears the plaintext reveal banner
+    state = apiTokensModalReducer(state, { type: 'REVOKE_START', tokenId: 'tok-1' });
+    state = apiTokensModalReducer(state, {
+      type: 'REVOKE_SUCCESS',
+      tokenId: 'tok-1',
+      revokedAt: '2026-06-01T12:05:00.000Z',
+    });
+    assert.equal(state.status, 'ready');
+    assert.equal(state.newlyCreatedToken, null);
+    assert.equal(state.tokens[0]?.revokedAt, '2026-06-01T12:05:00.000Z');
   });
 });
