@@ -8,3 +8,4 @@ export * from './clipboard.machine';
 export * from './folder-creation.machine';
 export * from './action-feedback.machine';
 export * from './help-modal.machine';
+export * from './table-filter.machine';

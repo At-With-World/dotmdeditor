@@ -21,6 +21,7 @@ import { parseFrontmatter, slugifyHeading } from '../domain/services/markdown';
 import { rehypeHeadingSections } from '../domain/services/rehype-heading-sections';
 import { remarkUnderline } from '../domain/services/remark-underline';
 import { useClipboardCopy } from '../lib/use-clipboard';
+import { FilterableMarkdownTable } from './FilterableMarkdownTable';
 import { MermaidDiagram } from './MermaidDiagram';
 import type { ThemeMode } from '../domain/entities/ui';
 
@@ -244,6 +245,45 @@ export const MarkdownPreview: React.FC<MarkdownPreviewProps> = ({
     [parsed.frontmatter],
   );
 
+  // Keep stable component identities so interactive table filter state survives re-renders
+  const MarkdownTable = useMemo(() => {
+    const TableComponent: React.FC<
+      React.TableHTMLAttributes<HTMLTableElement> & {
+        readonly 'data-section-level'?: string;
+        readonly node?: unknown;
+      }
+    > = ({ children, 'data-section-level': sectionLevel, node: _node, ...tableProps }) => (
+      <FilterableMarkdownTable
+        tableProps={tableProps}
+        sectionLevel={typeof sectionLevel === 'string' ? sectionLevel : undefined}
+        forceLight={forceLight}
+      >
+        {children}
+      </FilterableMarkdownTable>
+    );
+    TableComponent.displayName = 'MarkdownTable';
+    return TableComponent;
+  }, [forceLight]);
+
+  const MarkdownThead = useMemo(() => {
+    const TheadComponent: React.FC<
+      React.HTMLAttributes<HTMLTableSectionElement> & { readonly node?: unknown }
+    > = ({ children, node: _node, ...props }) => (
+      <thead
+        className={
+          forceLight
+            ? 'bg-canvas-light border-b border-border-light'
+            : 'bg-canvas-light dark:bg-canvas-dark border-b border-border-light dark:border-border-dark'
+        }
+        {...props}
+      >
+        {children}
+      </thead>
+    );
+    TheadComponent.displayName = 'MarkdownThead';
+    return TheadComponent;
+  }, [forceLight]);
+
   return (
     <div className="space-y-8">
       {parsed.hasFrontmatter && (
@@ -444,43 +484,8 @@ export const MarkdownPreview: React.FC<MarkdownPreviewProps> = ({
 
                 return <blockquote {...props}>{children}</blockquote>;
               },
-              table({ children, ...props }) {
-                const {
-                  'data-section-level': sectionLevel,
-                  ...tableProps
-                } = props as Record<string, unknown> &
-                  React.TableHTMLAttributes<HTMLTableElement>;
-                return (
-                  <div
-                    data-section-level={
-                      typeof sectionLevel === 'string' ? sectionLevel : undefined
-                    }
-                    className={`my-6 overflow-x-auto rounded-xl border ${
-                      forceLight
-                        ? 'border-border-light'
-                        : 'border-border-light dark:border-border-dark'
-                    }`}
-                  >
-                    <table className="!my-0 w-full border-collapse text-sm" {...tableProps}>
-                      {children}
-                    </table>
-                  </div>
-                );
-              },
-              thead({ children, ...props }) {
-                return (
-                  <thead
-                    className={
-                      forceLight
-                        ? 'bg-canvas-light border-b border-border-light'
-                        : 'bg-canvas-light dark:bg-canvas-dark border-b border-border-light dark:border-border-dark'
-                    }
-                    {...props}
-                  >
-                    {children}
-                  </thead>
-                );
-              },
+              table: MarkdownTable,
+              thead: MarkdownThead,
               th({ children, style, ...props }) {
                 return (
                   <th

@@ -47,6 +47,13 @@ import {
   helpModalReducer,
   INITIAL_HELP_MODAL_STATE,
 } from '../help-modal.machine.ts';
+import {
+  getActiveFilterCount,
+  hasActiveFilters,
+  INITIAL_TABLE_FILTER_STATE,
+  matchesColumnFilters,
+  tableFilterReducer,
+} from '../table-filter.machine.ts';
 
 describe('documentSyncReducer', () => {
   it('hydrates cleanly and transitions through edit -> save -> synced', () => {
@@ -481,5 +488,74 @@ describe('helpModalReducer', () => {
     // Toggle while open closes again
     state = helpModalReducer(state, { type: 'TOGGLE' });
     assert.equal(state.status, 'closed');
+  });
+});
+
+describe('tableFilterReducer & matchesColumnFilters', () => {
+  it('guards column edits while closed, supports per-column filtering, reset, and column count pruning', () => {
+    let state = INITIAL_TABLE_FILTER_STATE;
+    assert.equal(state.status, 'closed');
+    assert.equal(hasActiveFilters(state.filters), false);
+
+    // Closed-state guard ignores SET_COLUMN_FILTER
+    assert.strictEqual(
+      tableFilterReducer(state, { type: 'SET_COLUMN_FILTER', columnIndex: 0, query: 'abc' }),
+      state,
+    );
+
+    // Open and set column filters
+    state = tableFilterReducer(state, { type: 'TOGGLE' });
+    assert.equal(state.status, 'open');
+
+    // Negative / non-integer column index ignored
+    assert.strictEqual(
+      tableFilterReducer(state, { type: 'SET_COLUMN_FILTER', columnIndex: -1, query: 'x' }),
+      state,
+    );
+
+    state = tableFilterReducer(state, { type: 'SET_COLUMN_FILTER', columnIndex: 0, query: 'React' });
+    state = tableFilterReducer(state, { type: 'SET_COLUMN_FILTER', columnIndex: 2, query: 'active' });
+    assert.equal(getActiveFilterCount(state.filters), 2);
+    assert.equal(hasActiveFilters(state.filters), true);
+
+    // Closing preserves active filters so user keeps filtered view
+    state = tableFilterReducer(state, { type: 'CLOSE' });
+    assert.equal(state.status, 'closed');
+    assert.equal(getActiveFilterCount(state.filters), 2);
+
+    // Pruning when table shrinks to 2 columns drops columnIndex 2
+    state = tableFilterReducer(state, { type: 'SYNC_COLUMN_COUNT', columnCount: 2 });
+    assert.equal(getActiveFilterCount(state.filters), 1);
+    assert.deepEqual(state.filters, { 0: 'React' });
+
+    // Re-open, clear single column, then reset all
+    state = tableFilterReducer(state, { type: 'OPEN' });
+    state = tableFilterReducer(state, { type: 'SET_COLUMN_FILTER', columnIndex: 1, query: 'UI' });
+    state = tableFilterReducer(state, { type: 'CLEAR_COLUMN_FILTER', columnIndex: 0 });
+    assert.deepEqual(state.filters, { 1: 'UI' });
+
+    state = tableFilterReducer(state, { type: 'RESET_ALL' });
+    assert.equal(state.status, 'open');
+    assert.deepEqual(state.filters, {});
+    assert.equal(hasActiveFilters(state.filters), false);
+  });
+
+  it('matches rows using case-insensitive substring AND across active columns', () => {
+    const aliceRow = ['Alice', 'Engineering', 'Active'];
+    const bobRow = ['Bob', 'Design', 'Paused'];
+    const aliciaRow = ['Alicia', 'Design', 'Active'];
+
+    assert.equal(matchesColumnFilters(aliceRow, {}), true);
+    assert.equal(matchesColumnFilters(aliceRow, { 0: '  ali ' }), true);
+    assert.equal(matchesColumnFilters(bobRow, { 0: 'ali' }), false);
+
+    // Multiple columns combine with AND
+    const multi = { 0: 'ali', 1: 'design', 2: 'active' };
+    assert.equal(matchesColumnFilters(aliceRow, multi), false);
+    assert.equal(matchesColumnFilters(aliciaRow, multi), true);
+
+    // Missing cell treated as empty string
+    assert.equal(matchesColumnFilters(['OnlyOne'], { 2: 'foo' }), false);
+    assert.equal(matchesColumnFilters(['OnlyOne'], { 2: '   ' }), true);
   });
 });
