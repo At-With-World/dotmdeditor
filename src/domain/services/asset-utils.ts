@@ -26,7 +26,16 @@ const MIME_TO_EXTENSION: Readonly<Record<string, string>> = {
   'image/vnd.microsoft.icon': 'ico',
 };
 
-export const ASSET_KEY_PATTERN = /^[a-f0-9-]{36}\.[a-z0-9]{2,5}$/;
+export const ASSET_KEY_PATTERN = /^[a-f0-9-]{32,64}\.[a-z0-9]{2,5}$/;
+export const SHA256_HEX_PATTERN = /^[a-f0-9]{64}$/;
+
+export function bytesToHex(bytes: Uint8Array): string {
+  let out = '';
+  for (let i = 0; i < bytes.length; i++) {
+    out += (bytes[i] ?? 0).toString(16).padStart(2, '0');
+  }
+  return out;
+}
 
 export function getFileExtension(filename: string): string {
   const baseName = filename.split('/').pop() ?? filename;

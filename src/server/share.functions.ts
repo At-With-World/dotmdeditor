@@ -23,11 +23,17 @@ const enableShareSchema = z.object({
   documentId: z.string().min(1).max(128),
   expiry: shareExpirySchema.default('never'),
   allowDownload: z.boolean().default(false),
+  allowDownloadPdf: z.boolean().default(false),
 });
 
 const updateAllowDownloadSchema = z.object({
   documentId: z.string().min(1).max(128),
   allowDownload: z.boolean(),
+});
+
+const updateAllowDownloadPdfSchema = z.object({
+  documentId: z.string().min(1).max(128),
+  allowDownloadPdf: z.boolean(),
 });
 
 const publicTokenSchema = z.object({
@@ -80,6 +86,16 @@ export const updateShareAllowDownloadFn = createServerFn({ method: 'POST' })
     const currentUser = await requireSession(UNAUTHORIZED_MSG);
     const { shares } = createServerContainer();
     return await shares.updateShareAllowDownload(currentUser.id, data);
+  });
+
+export const updateShareAllowDownloadPdfFn = createServerFn({ method: 'POST' })
+  .validator((input: z.infer<typeof updateAllowDownloadPdfSchema>) =>
+    updateAllowDownloadPdfSchema.parse(input),
+  )
+  .handler(async ({ data }): Promise<DocumentShareInfo> => {
+    const currentUser = await requireSession(UNAUTHORIZED_MSG);
+    const { shares } = createServerContainer();
+    return await shares.updateShareAllowDownloadPdf(currentUser.id, data);
   });
 
 export const regenerateShareTokenFn = createServerFn({ method: 'POST' })

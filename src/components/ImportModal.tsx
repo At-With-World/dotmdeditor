@@ -247,18 +247,41 @@ export const ImportModal: React.FC<ImportModalProps> = ({
       const allCreatedFolders: Folder[] = [];
       const allCreatedDocuments: MarkdownDocument[] = [];
       let totalReusedFolders = 0;
+      let totalSkippedDuplicates = 0;
+
+      const runImportBatchWithRetry = async (payload: {
+        targetFolderId: string | null;
+        folders: string[];
+        documents: Array<{
+          folderPath: string | null;
+          title: string;
+          rawContent: string;
+        }>;
+      }) => {
+        let lastErr: unknown;
+        for (let attempt = 0; attempt <= 2; attempt++) {
+          try {
+            return await importWorkspaceFn({ data: payload });
+          } catch (err: unknown) {
+            lastErr = err;
+            if (attempt < 2) {
+              await new Promise((resolve) => setTimeout(resolve, 400 * (attempt + 1)));
+            }
+          }
+        }
+        throw lastErr;
+      };
 
       if (rewrittenDocuments.length === 0) {
         setImportProgress('Creating folders...');
-        const res = await importWorkspaceFn({
-          data: {
-            targetFolderId,
-            folders: [...plan.folders],
-            documents: [],
-          },
+        const res = await runImportBatchWithRetry({
+          targetFolderId,
+          folders: [...plan.folders],
+          documents: [],
         });
         allCreatedFolders.push(...res.createdFolders);
         totalReusedFolders += res.reusedFolderCount;
+        totalSkippedDuplicates += res.skippedDuplicateDocumentCount;
       } else {
         for (let i = 0; i < rewrittenDocuments.length; i += BATCH_SIZE) {
           const batchDocs = rewrittenDocuments.slice(i, i + BATCH_SIZE);
@@ -270,16 +293,15 @@ export const ImportModal: React.FC<ImportModalProps> = ({
               : 'Creating folders & notes...',
           );
 
-          const res = await importWorkspaceFn({
-            data: {
-              targetFolderId,
-              folders: isFirstBatch ? [...plan.folders] : [],
-              documents: batchDocs,
-            },
+          const res = await runImportBatchWithRetry({
+            targetFolderId,
+            folders: isFirstBatch ? [...plan.folders] : [],
+            documents: batchDocs,
           });
           allCreatedFolders.push(...res.createdFolders);
           allCreatedDocuments.push(...res.createdDocuments);
           totalReusedFolders += res.reusedFolderCount;
+          totalSkippedDuplicates += res.skippedDuplicateDocumentCount;
         }
       }
 
@@ -287,6 +309,7 @@ export const ImportModal: React.FC<ImportModalProps> = ({
         createdFolders: allCreatedFolders,
         createdDocuments: allCreatedDocuments,
         reusedFolderCount: totalReusedFolders,
+        skippedDuplicateDocumentCount: totalSkippedDuplicates,
         uploadedAssetCount: assetUrlByPath.size,
       });
       onClose();

@@ -2,6 +2,7 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { deflateRawSync } from 'node:zlib';
 import {
+  ASSET_KEY_PATTERN,
   MAX_IMAGE_ASSET_BYTES,
   rewriteMarkdownImageLinks,
 } from '../asset-utils.ts';
@@ -216,6 +217,19 @@ describe('import-parser (ZIP, Markdown & Image Assets)', () => {
         ]),
       /100 MB ZIP size limit/,
     );
+  });
+
+  it('validates both legacy UUID and SHA-256 content-addressed asset keys', () => {
+    assert.equal(
+      ASSET_KEY_PATTERN.test('550e8400-e29b-41d4-a716-446655440000.png'),
+      true,
+    );
+    assert.equal(
+      ASSET_KEY_PATTERN.test('0123456789abcdef0123456789abcdef01234567.webp'),
+      true,
+    );
+    assert.equal(ASSET_KEY_PATTERN.test('../secret.png'), false);
+    assert.equal(ASSET_KEY_PATTERN.test('short.png'), false);
   });
 
   it('rejects invalid or corrupted ZIP buffers', async () => {

@@ -34,6 +34,7 @@ export interface PublicSharedDocument {
   readonly sharedAt: string;
   readonly expiresAt: string | null;
   readonly allowDownload: boolean;
+  readonly allowDownloadPdf: boolean;
 }
 
 export const DEFAULT_DOCUMENT_TITLE = 'Untitled note';

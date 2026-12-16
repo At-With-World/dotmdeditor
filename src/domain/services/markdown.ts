@@ -159,14 +159,24 @@ export function formatRelativeTime(isoDate: string, nowMs: number = Date.now()):
   });
 }
 
-export function sanitizeFilename(title: string): string {
+export function sanitizeFilename(title: string, extension = 'md'): string {
   const cleaned = title
     .trim()
     .toLowerCase()
-    .replace(/\.md$/i, '')
+    .replace(/\.(md|pdf)$/i, '')
     .replace(/[^a-z0-9-_]+/g, '-')
     .replace(/^-+|-+$/g, '');
-  return `${cleaned || 'untitled-note'}.md`;
+  return `${cleaned || 'untitled-note'}.${extension}`;
+}
+
+export function slugifyHeading(text: string): string {
+  return text
+    .trim()
+    .toLowerCase()
+    .replace(/[^\p{L}\p{N}\s-]/gu, '')
+    .replace(/\s+/g, '-')
+    .replace(/-+/g, '-')
+    .replace(/^-+|-+$/g, '');
 }
 
 export function createStarterMarkdown(

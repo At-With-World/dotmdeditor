@@ -2,16 +2,23 @@ import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from
 import {
   Bold,
   BookOpen,
+  Code,
   Columns2,
+  FileCode2,
+  GitBranch,
   Heading2,
   ImagePlus,
   Italic,
   Link2,
   List,
   ListChecks,
+  ListOrdered,
   Loader2,
+  Minus,
   PenLine,
   Quote,
+  Strikethrough,
+  Table2,
 } from 'lucide-react';
 import type { CursorPosition, ThemeMode, ViewMode } from '../domain/entities/ui';
 import { extractAltTextFromFilename } from '../domain/services/asset-utils';
@@ -42,9 +49,16 @@ const FORMAT_TOOLS: ReadonlyArray<{
   { action: 'heading', label: 'Heading', icon: Heading2 },
   { action: 'bold', label: 'Bold', icon: Bold },
   { action: 'italic', label: 'Italic', icon: Italic },
+  { action: 'strikethrough', label: 'Strikethrough', icon: Strikethrough },
   { action: 'list', label: 'Bullet list', icon: List },
+  { action: 'orderedList', label: 'Ordered list', icon: ListOrdered },
   { action: 'checklist', label: 'Checklist', icon: ListChecks },
   { action: 'quote', label: 'Quote', icon: Quote },
+  { action: 'inlineCode', label: 'Inline code', icon: Code },
+  { action: 'codeBlock', label: 'Code block', icon: FileCode2 },
+  { action: 'table', label: 'Insert table', icon: Table2 },
+  { action: 'mermaid', label: 'Insert Mermaid diagram', icon: GitBranch },
+  { action: 'hr', label: 'Horizontal rule', icon: Minus },
   { action: 'link', label: 'Link', icon: Link2 },
 ];
 

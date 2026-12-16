@@ -7,6 +7,7 @@ export interface DocumentShareRecord {
   readonly shareToken: string;
   readonly isActive: boolean;
   readonly allowDownload: boolean;
+  readonly allowDownloadPdf: boolean;
   readonly expiresAt: string | null;
   readonly createdAt: string;
   readonly updatedAt: string;
@@ -17,6 +18,7 @@ export interface DocumentShareInfo {
   readonly shareToken: string;
   readonly isActive: boolean;
   readonly allowDownload: boolean;
+  readonly allowDownloadPdf: boolean;
   readonly expiresAt: string | null;
   readonly createdAt: string;
   readonly updatedAt: string;
@@ -58,6 +60,7 @@ export function toDocumentShareInfo(record: DocumentShareRecord): DocumentShareI
     shareToken: record.shareToken,
     isActive: record.isActive,
     allowDownload: record.allowDownload,
+    allowDownloadPdf: record.allowDownloadPdf,
     expiresAt: record.expiresAt,
     createdAt: record.createdAt,
     updatedAt: record.updatedAt,

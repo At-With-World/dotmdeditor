@@ -3,37 +3,59 @@ import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import remarkMath from 'remark-math';
 import rehypeKatex from 'rehype-katex';
-import { AlertCircle, Check, Copy } from 'lucide-react';
-import { parseFrontmatter } from '../domain/services/markdown';
+import {
+  AlertCircle,
+  AlertTriangle,
+  Check,
+  Copy,
+  Flame,
+  Info,
+  Lightbulb,
+  MessageSquareWarning,
+} from 'lucide-react';
+import {
+  tokenizeCode,
+  type CodeTokenType,
+} from '../domain/services/code-highlight';
+import { parseFrontmatter, slugifyHeading } from '../domain/services/markdown';
 import { useClipboardCopy } from '../lib/use-clipboard';
 import { MermaidDiagram } from './MermaidDiagram';
 import type { ThemeMode } from '../domain/entities/ui';
 
+const TOKEN_CLASSES: Record<CodeTokenType, string> = {
+  plain: 'text-[#efebe4]',
+  comment: 'text-[#8c8378] italic',
+  string: 'text-[#98c379]',
+  keyword: 'text-[#e07a3f] font-medium',
+  number: 'text-[#d19a66]',
+  function: 'text-[#61afef]',
+  operator: 'text-[#c9b9a6]',
+  punctuation: 'text-[#a89f94]',
+  tag: 'text-[#e06c75]',
+  attr: 'text-[#d19a66]',
+  property: 'text-[#61afef]',
+  boolean: 'text-[#c678dd]',
+};
+
 interface CodeBlockProps {
   readonly code: string;
   readonly language?: string;
-  readonly className?: string;
-  readonly children: React.ReactNode;
 }
 
-const FencedCodeBlock: React.FC<CodeBlockProps> = ({
-  code,
-  language,
-  className,
-  children,
-}) => {
+const FencedCodeBlock: React.FC<CodeBlockProps> = ({ code, language }) => {
   const { copied, copy } = useClipboardCopy(1800);
+  const tokens = useMemo(() => tokenizeCode(code, language), [code, language]);
 
   return (
-    <div className="group/code relative my-5 rounded-xl bg-canvas-dark text-text-primary-dark overflow-hidden border border-border-dark/60">
-      <div className="flex items-center justify-between px-3.5 py-2 border-b border-border-dark/70 bg-surface-dark/70 text-[11px] text-text-muted-dark select-none">
+    <div className="pdf-code-block pdf-avoid-break group/code relative my-5 rounded-xl bg-canvas-dark text-text-primary-dark overflow-hidden border border-border-dark/60">
+      <div className="pdf-code-header flex items-center justify-between px-3.5 py-2 border-b border-border-dark/70 bg-surface-dark/70 text-[11px] text-text-muted-dark select-none">
         <span className="font-mono lowercase tracking-wide">
           {language ?? 'code'}
         </span>
         <button
           type="button"
           onClick={() => void copy(code)}
-          className={`inline-flex items-center gap-1.5 px-2 py-1 rounded-md text-[11px] font-medium micro-press cursor-pointer transition-opacity duration-150 ${
+          className={`no-print inline-flex items-center gap-1.5 px-2 py-1 rounded-md text-[11px] font-medium micro-press cursor-pointer transition-opacity duration-150 ${
             copied
               ? 'text-emerald-400 bg-emerald-500/10 opacity-100'
               : 'text-text-secondary-dark hover:text-text-primary-dark hover:bg-surface-muted-dark opacity-75 sm:opacity-0 sm:group-hover/code:opacity-100 focus-visible:opacity-100'
@@ -55,15 +77,134 @@ const FencedCodeBlock: React.FC<CodeBlockProps> = ({
         </button>
       </div>
       <pre className="!my-0 !rounded-none !bg-transparent overflow-x-auto p-4 text-[13px] leading-relaxed">
-        <code className={className}>{children}</code>
+        <code className="font-mono">
+          {tokens.map((token, idx) => (
+            <span key={idx} className={`code-tok-${token.type} ${TOKEN_CLASSES[token.type]}`}>
+              {token.value}
+            </span>
+          ))}
+        </code>
       </pre>
     </div>
   );
 };
 
+type CalloutKind = 'NOTE' | 'TIP' | 'IMPORTANT' | 'WARNING' | 'CAUTION';
+
+const CALLOUT_STYLES: Record<
+  CalloutKind,
+  {
+    readonly label: string;
+    readonly container: string;
+    readonly title: string;
+    readonly icon: React.ComponentType<{ className?: string; strokeWidth?: number }>;
+  }
+> = {
+  NOTE: {
+    label: 'Note',
+    container: 'border-sky-500/40 bg-sky-50/70 dark:bg-sky-950/25',
+    title: 'text-sky-700 dark:text-sky-300',
+    icon: Info,
+  },
+  TIP: {
+    label: 'Tip',
+    container: 'border-emerald-500/40 bg-emerald-50/70 dark:bg-emerald-950/25',
+    title: 'text-emerald-700 dark:text-emerald-300',
+    icon: Lightbulb,
+  },
+  IMPORTANT: {
+    label: 'Important',
+    container: 'border-violet-500/40 bg-violet-50/70 dark:bg-violet-950/25',
+    title: 'text-violet-700 dark:text-violet-300',
+    icon: MessageSquareWarning,
+  },
+  WARNING: {
+    label: 'Warning',
+    container: 'border-amber-500/40 bg-amber-50/70 dark:bg-amber-950/25',
+    title: 'text-amber-700 dark:text-amber-300',
+    icon: AlertTriangle,
+  },
+  CAUTION: {
+    label: 'Caution',
+    container: 'border-red-500/40 bg-red-50/70 dark:bg-red-950/25',
+    title: 'text-red-700 dark:text-red-300',
+    icon: Flame,
+  },
+};
+
+function extractPlainText(node: React.ReactNode): string {
+  if (typeof node === 'string' || typeof node === 'number') {
+    return String(node);
+  }
+  if (Array.isArray(node)) {
+    return node.map(extractPlainText).join('');
+  }
+  if (React.isValidElement<{ children?: React.ReactNode }>(node)) {
+    return extractPlainText(node.props.children);
+  }
+  return '';
+}
+
+function parseGitHubCallout(children: React.ReactNode): {
+  readonly kind: CalloutKind;
+  readonly rest: React.ReactNode;
+} | null {
+  const items = React.Children.toArray(children);
+  const firstIdx = items.findIndex((child) => {
+    if (typeof child === 'string') return child.trim().length > 0;
+    return true;
+  });
+  if (firstIdx === -1) return null;
+
+  const first = items[firstIdx];
+  if (!React.isValidElement<{ children?: React.ReactNode }>(first)) return null;
+
+  const pChildren = React.Children.toArray(first.props.children);
+  const firstText = pChildren[0];
+  if (typeof firstText !== 'string') return null;
+
+  const match = /^\[!(NOTE|TIP|IMPORTANT|WARNING|CAUTION)\](?:\r?\n|\s+)?/.exec(
+    firstText,
+  );
+  if (!match) return null;
+
+  const kind = match[1] as CalloutKind;
+  const remainderFirstText = firstText.slice(match[0].length);
+  const nextPChildren = [
+    ...(remainderFirstText ? [remainderFirstText] : []),
+    ...pChildren.slice(1),
+  ];
+
+  const nextItems = [...items];
+  if (nextPChildren.length > 0) {
+    nextItems[firstIdx] = React.cloneElement(first, {}, ...nextPChildren);
+  } else {
+    nextItems.splice(firstIdx, 1);
+  }
+
+  return { kind, rest: nextItems };
+}
+
+function extractFencedCodeFromPre(children: React.ReactNode): {
+  readonly code: string;
+  readonly language?: string;
+} | null {
+  const childArray = React.Children.toArray(children);
+  const first = childArray[0];
+  if (!React.isValidElement<{ className?: string; children?: React.ReactNode }>(first)) {
+    return null;
+  }
+  const className = first.props.className ?? '';
+  const match = /language-([\w-]+)/.exec(className);
+  const language = match?.[1]?.toLowerCase();
+  const raw = extractPlainText(first.props.children).replace(/\n$/, '');
+  return { code: raw, language };
+}
+
 interface MarkdownPreviewProps {
   readonly rawContent: string;
   readonly theme: ThemeMode;
+  readonly forceLight?: boolean;
 }
 
 function formatDetailValue(value: unknown): string {
@@ -81,7 +222,12 @@ function formatDetailLabel(key: string): string {
   return spaced.charAt(0).toUpperCase() + spaced.slice(1);
 }
 
-export const MarkdownPreview: React.FC<MarkdownPreviewProps> = ({ rawContent, theme }) => {
+export const MarkdownPreview: React.FC<MarkdownPreviewProps> = ({
+  rawContent,
+  theme,
+  forceLight = false,
+}) => {
+  const effectiveTheme: ThemeMode = forceLight ? 'light' : theme;
   const parsed = useMemo(() => parseFrontmatter(rawContent), [rawContent]);
   const detailEntries = useMemo(
     () => Object.entries(parsed.frontmatter),
@@ -91,7 +237,13 @@ export const MarkdownPreview: React.FC<MarkdownPreviewProps> = ({ rawContent, th
   return (
     <div className="space-y-8">
       {parsed.hasFrontmatter && (
-        <div className="rounded-xl border border-border-light dark:border-border-dark bg-canvas-light dark:bg-canvas-dark p-4">
+        <div
+          className={`pdf-avoid-break rounded-xl border p-4 ${
+            forceLight
+              ? 'border-border-light bg-canvas-light'
+              : 'border-border-light dark:border-border-dark bg-canvas-light dark:bg-canvas-dark'
+          }`}
+        >
           {parsed.frontmatterError ? (
             <div className="flex items-start gap-2 text-xs text-error">
               <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" strokeWidth={1.5} />
@@ -101,16 +253,32 @@ export const MarkdownPreview: React.FC<MarkdownPreviewProps> = ({ rawContent, th
             <dl className="grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-3 text-xs">
               {detailEntries.map(([key, value]) => (
                 <div key={key} className="space-y-1">
-                  <dt className="text-text-muted-light dark:text-text-muted-dark">
+                  <dt
+                    className={
+                      forceLight
+                        ? 'text-text-muted-light'
+                        : 'text-text-muted-light dark:text-text-muted-dark'
+                    }
+                  >
                     {formatDetailLabel(key)}
                   </dt>
-                  <dd className="text-text-primary-light dark:text-text-primary-dark break-words">
+                  <dd
+                    className={`break-words ${
+                      forceLight
+                        ? 'text-text-primary-light'
+                        : 'text-text-primary-light dark:text-text-primary-dark'
+                    }`}
+                  >
                     {Array.isArray(value) ? (
                       <div className="flex flex-wrap gap-1.5">
                         {value.map((item, idx) => (
                           <span
                             key={`${key}-${idx}`}
-                            className="inline-flex items-center px-2 py-0.5 rounded-md text-xs bg-surface-muted-light dark:bg-surface-muted-dark text-text-secondary-light dark:text-text-secondary-dark"
+                            className={`inline-flex items-center px-2 py-0.5 rounded-md text-xs ${
+                              forceLight
+                                ? 'bg-surface-muted-light text-text-secondary-light'
+                                : 'bg-surface-muted-light dark:bg-surface-muted-dark text-text-secondary-light dark:text-text-secondary-dark'
+                            }`}
                           >
                             {String(item)}
                           </span>
@@ -124,7 +292,13 @@ export const MarkdownPreview: React.FC<MarkdownPreviewProps> = ({ rawContent, th
               ))}
             </dl>
           ) : (
-            <p className="text-xs text-text-muted-light dark:text-text-muted-dark">
+            <p
+              className={`text-xs ${
+                forceLight
+                  ? 'text-text-muted-light'
+                  : 'text-text-muted-light dark:text-text-muted-dark'
+              }`}
+            >
               No details added yet
             </p>
           )}
@@ -132,54 +306,222 @@ export const MarkdownPreview: React.FC<MarkdownPreviewProps> = ({ rawContent, th
       )}
 
       {parsed.bodyContent.trim() ? (
-        <article className="prose prose-stone dark:prose-invert prose-editorial max-w-none prose-p:leading-relaxed prose-a:text-brand-500 dark:prose-a:text-accent-soft hover:prose-a:underline prose-blockquote:border-l-brand-500/60 dark:prose-blockquote:border-l-accent-soft/60 prose-blockquote:not-italic prose-pre:bg-canvas-dark prose-pre:text-text-primary-dark prose-pre:rounded-xl prose-code:before:content-none prose-code:after:content-none">
+        <article
+          className={`prose prose-stone ${
+            forceLight ? '' : 'dark:prose-invert'
+          } prose-editorial max-w-none prose-p:leading-relaxed prose-a:text-brand-500 ${
+            forceLight ? '' : 'dark:prose-a:text-accent-soft'
+          } hover:prose-a:underline prose-blockquote:border-l-brand-500/60 ${
+            forceLight ? '' : 'dark:prose-blockquote:border-l-accent-soft/60'
+          } prose-blockquote:not-italic prose-pre:bg-canvas-dark prose-pre:text-text-primary-dark prose-pre:rounded-xl prose-code:before:content-none prose-code:after:content-none`}
+        >
           <ReactMarkdown
             remarkPlugins={[remarkGfm, remarkMath]}
             rehypePlugins={[rehypeKatex]}
             components={{
-              img({ src, alt, ...props }) {
+              h1({ children, ...props }) {
+                const id = slugifyHeading(extractPlainText(children));
+                return (
+                  <h1 id={id || undefined} {...props}>
+                    {children}
+                  </h1>
+                );
+              },
+              h2({ children, ...props }) {
+                const id = slugifyHeading(extractPlainText(children));
+                return (
+                  <h2 id={id || undefined} {...props}>
+                    {children}
+                  </h2>
+                );
+              },
+              h3({ children, ...props }) {
+                const id = slugifyHeading(extractPlainText(children));
+                return (
+                  <h3 id={id || undefined} {...props}>
+                    {children}
+                  </h3>
+                );
+              },
+              h4({ children, ...props }) {
+                const id = slugifyHeading(extractPlainText(children));
+                return (
+                  <h4 id={id || undefined} {...props}>
+                    {children}
+                  </h4>
+                );
+              },
+              h5({ children, ...props }) {
+                const id = slugifyHeading(extractPlainText(children));
+                return (
+                  <h5 id={id || undefined} {...props}>
+                    {children}
+                  </h5>
+                );
+              },
+              h6({ children, ...props }) {
+                const id = slugifyHeading(extractPlainText(children));
+                return (
+                  <h6 id={id || undefined} {...props}>
+                    {children}
+                  </h6>
+                );
+              },
+              a({ href, children, ...props }) {
+                const isExternal =
+                  typeof href === 'string' &&
+                  (href.startsWith('http://') || href.startsWith('https://'));
+                return (
+                  <a
+                    href={href}
+                    target={isExternal ? '_blank' : undefined}
+                    rel={isExternal ? 'noopener noreferrer' : undefined}
+                    {...props}
+                  >
+                    {children}
+                  </a>
+                );
+              },
+              img({ src, alt, title, ...props }) {
                 return (
                   <img
                     src={src}
                     alt={alt ?? ''}
-                    loading="lazy"
-                    className="rounded-xl max-w-full h-auto border border-border-light dark:border-border-dark"
+                    title={title}
+                    loading={forceLight ? 'eager' : 'lazy'}
+                    className={`pdf-avoid-break rounded-xl max-w-full h-auto border ${
+                      forceLight
+                        ? 'border-border-light'
+                        : 'border-border-light dark:border-border-dark'
+                    }`}
                     {...props}
                   />
                 );
               },
-              pre({ children }) {
-                return <>{children}</>;
-              },
-              code({ className, children, ...props }) {
-                const match = /language-([\w-]+)/.exec(className ?? '');
-                const language = match?.[1]?.toLowerCase();
-                const codeString = String(children).replace(/\n$/, '');
-
-                if (language === 'mermaid') {
-                  return <MermaidDiagram chart={codeString} theme={theme} />;
-                }
-
-                const isInline = !className && !codeString.includes('\n');
-                if (isInline) {
+              blockquote({ children, ...props }) {
+                const callout = parseGitHubCallout(children);
+                if (callout) {
+                  const style = CALLOUT_STYLES[callout.kind];
+                  const Icon = style.icon;
                   return (
-                    <code
-                      className="rounded-md bg-surface-muted-light dark:bg-surface-muted-dark px-1.5 py-0.5 text-[0.875em] font-mono text-text-primary-light dark:text-text-primary-dark"
-                      {...props}
+                    <div
+                      className={`pdf-avoid-break not-prose my-5 rounded-xl border-l-4 border px-4 py-3 text-sm ${style.container}`}
                     >
-                      {children}
-                    </code>
+                      <div
+                        className={`flex items-center gap-2 font-medium text-xs uppercase tracking-wider mb-1.5 ${style.title}`}
+                      >
+                        <Icon className="w-4 h-4 shrink-0" strokeWidth={1.75} />
+                        <span>{style.label}</span>
+                      </div>
+                      <div className="prose prose-stone dark:prose-invert prose-sm max-w-none [&>*:first-child]:mt-0 [&>*:last-child]:mb-0">
+                        {callout.rest}
+                      </div>
+                    </div>
                   );
                 }
 
+                return <blockquote {...props}>{children}</blockquote>;
+              },
+              table({ children, ...props }) {
                 return (
-                  <FencedCodeBlock
-                    code={codeString}
-                    language={language}
-                    className={className}
+                  <div
+                    className={`my-6 w-full overflow-x-auto rounded-xl border ${
+                      forceLight
+                        ? 'border-border-light'
+                        : 'border-border-light dark:border-border-dark'
+                    }`}
+                  >
+                    <table className="!my-0 w-full border-collapse text-sm" {...props}>
+                      {children}
+                    </table>
+                  </div>
+                );
+              },
+              thead({ children, ...props }) {
+                return (
+                  <thead
+                    className={
+                      forceLight
+                        ? 'bg-canvas-light border-b border-border-light'
+                        : 'bg-canvas-light dark:bg-canvas-dark border-b border-border-light dark:border-border-dark'
+                    }
+                    {...props}
                   >
                     {children}
-                  </FencedCodeBlock>
+                  </thead>
+                );
+              },
+              th({ children, style, ...props }) {
+                return (
+                  <th
+                    style={style}
+                    className={`px-4 py-2.5 font-semibold text-xs uppercase tracking-wide ${
+                      forceLight
+                        ? 'text-text-secondary-light'
+                        : 'text-text-secondary-light dark:text-text-secondary-dark'
+                    }`}
+                    {...props}
+                  >
+                    {children}
+                  </th>
+                );
+              },
+              td({ children, style, ...props }) {
+                return (
+                  <td
+                    style={style}
+                    className={`px-4 py-2.5 border-t ${
+                      forceLight
+                        ? 'border-border-light'
+                        : 'border-border-light dark:border-border-dark'
+                    }`}
+                    {...props}
+                  >
+                    {children}
+                  </td>
+                );
+              },
+              input({ type, checked, ...props }) {
+                if (type === 'checkbox') {
+                  return (
+                    <input
+                      type="checkbox"
+                      checked={Boolean(checked)}
+                      readOnly
+                      className="mr-2 align-middle accent-brand-500 rounded pointer-events-none"
+                      {...props}
+                    />
+                  );
+                }
+                return <input type={type} checked={checked} {...props} />;
+              },
+              pre({ children }) {
+                const extracted = extractFencedCodeFromPre(children);
+                if (!extracted) {
+                  return <pre>{children}</pre>;
+                }
+                if (extracted.language === 'mermaid') {
+                  return <MermaidDiagram chart={extracted.code} theme={effectiveTheme} />;
+                }
+                return (
+                  <FencedCodeBlock
+                    code={extracted.code}
+                    language={extracted.language}
+                  />
+                );
+              },
+              code({ children, ...props }) {
+                return (
+                  <code
+                    className={`rounded-md px-1.5 py-0.5 text-[0.875em] font-mono ${
+                      forceLight
+                        ? 'bg-surface-muted-light text-text-primary-light'
+                        : 'bg-surface-muted-light dark:bg-surface-muted-dark text-text-primary-light dark:text-text-primary-dark'
+                    }`}
+                    {...props}
+                  >
+                    {children}
+                  </code>
                 );
               },
             }}
@@ -188,7 +530,13 @@ export const MarkdownPreview: React.FC<MarkdownPreviewProps> = ({ rawContent, th
           </ReactMarkdown>
         </article>
       ) : (
-        <p className="text-sm text-text-muted-light dark:text-text-muted-dark">
+        <p
+          className={`text-sm ${
+            forceLight
+              ? 'text-text-muted-light'
+              : 'text-text-muted-light dark:text-text-muted-dark'
+          }`}
+        >
           Your formatted note will appear here as you write.
         </p>
       )}

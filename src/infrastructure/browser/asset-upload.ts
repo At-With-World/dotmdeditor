@@ -1,4 +1,5 @@
 import {
+  bytesToHex,
   formatBytes,
   getImageMimeType,
   isSupportedImageMimeType,
@@ -11,6 +12,26 @@ export interface UploadedAssetResult {
   readonly filename: string;
   readonly contentType: string;
   readonly size: number;
+  readonly deduplicated?: boolean;
+}
+
+const MAX_UPLOAD_RETRIES = 2;
+
+function isRetryableStatus(status: number): boolean {
+  return status === 408 || status === 429 || status >= 500;
+}
+
+function sleep(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+async function computeFileSha256(file: File | Blob): Promise<string | null> {
+  if (typeof crypto === 'undefined' || !crypto.subtle) {
+    return null;
+  }
+  const buffer = await file.arrayBuffer();
+  const digest = await crypto.subtle.digest('SHA-256', buffer);
+  return bytesToHex(new Uint8Array(digest));
 }
 
 export async function uploadImageAsset(
@@ -36,26 +57,57 @@ export async function uploadImageAsset(
     );
   }
 
-  const formData = new FormData();
-  formData.append('file', file, resolvedName);
+  const sha256 = await computeFileSha256(file);
 
-  const response = await fetch('/api/assets/upload', {
-    method: 'POST',
-    body: formData,
-  });
-
-  if (!response.ok) {
-    let errorMessage = `Image upload failed (${response.status}).`;
+  let lastError: Error | null = null;
+  for (let attempt = 0; attempt <= MAX_UPLOAD_RETRIES; attempt++) {
     try {
-      const payload = (await response.json()) as { error?: string };
-      if (payload?.error) {
-        errorMessage = payload.error;
+      const formData = new FormData();
+      formData.append('file', file, resolvedName);
+      if (sha256) {
+        formData.append('sha256', sha256);
       }
-    } catch {
-      // Ignore JSON parse errors on non-JSON error responses
+
+      const response = await fetch('/api/assets/upload', {
+        method: 'POST',
+        body: formData,
+      });
+
+      if (response.ok) {
+        return (await response.json()) as UploadedAssetResult;
+      }
+
+      let errorMessage = `Image upload failed (${response.status}).`;
+      try {
+        const payload = (await response.json()) as { error?: string };
+        if (payload?.error) {
+          errorMessage = payload.error;
+        }
+      } catch {
+        // Ignore JSON parse errors on non-JSON error responses
+      }
+
+      const err = new Error(errorMessage);
+      if (!isRetryableStatus(response.status) || attempt === MAX_UPLOAD_RETRIES) {
+        throw err;
+      }
+      lastError = err;
+    } catch (err: unknown) {
+      const normalizedErr =
+        err instanceof Error ? err : new Error('Network error while uploading image.');
+      // Only retry network TypeError or retryable server errors
+      const isNetworkError = err instanceof TypeError;
+      if (!isNetworkError && normalizedErr !== lastError) {
+        throw normalizedErr;
+      }
+      if (attempt === MAX_UPLOAD_RETRIES) {
+        throw normalizedErr;
+      }
+      lastError = normalizedErr;
     }
-    throw new Error(errorMessage);
+
+    await sleep(350 * (attempt + 1));
   }
 
-  return (await response.json()) as UploadedAssetResult;
+  throw lastError ?? new Error('Image upload failed.');
 }

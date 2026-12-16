@@ -35,6 +35,12 @@ export interface ShareRepository {
     readonly allowDownload: boolean;
     readonly updatedAt: string;
   }): Promise<void>;
+  updateAllowDownloadPdf(params: {
+    readonly id: string;
+    readonly userId: string;
+    readonly allowDownloadPdf: boolean;
+    readonly updatedAt: string;
+  }): Promise<void>;
   updateToken(params: {
     readonly id: string;
     readonly userId: string;

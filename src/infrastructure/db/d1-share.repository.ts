@@ -87,6 +87,21 @@ export function createD1ShareRepository(
         );
     },
 
+    async updateAllowDownloadPdf(params) {
+      await db
+        .update(documentShares)
+        .set({
+          allowDownloadPdf: params.allowDownloadPdf,
+          updatedAt: params.updatedAt,
+        })
+        .where(
+          and(
+            eq(documentShares.id, params.id),
+            eq(documentShares.userId, params.userId),
+          ),
+        );
+    },
+
     async updateToken(params) {
       await db
         .update(documentShares)
@@ -128,6 +143,7 @@ export function createD1ShareRepository(
           sharedAt: documentShares.createdAt,
           expiresAt: documentShares.expiresAt,
           allowDownload: documentShares.allowDownload,
+          allowDownloadPdf: documentShares.allowDownloadPdf,
           isActive: documentShares.isActive,
         })
         .from(documentShares)
@@ -155,6 +171,7 @@ export function createD1ShareRepository(
           sharedAt: row.sharedAt,
           expiresAt: row.expiresAt,
           allowDownload: row.allowDownload,
+          allowDownloadPdf: row.allowDownloadPdf,
         },
       };
     },

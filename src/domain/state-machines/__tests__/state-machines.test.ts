@@ -175,6 +175,7 @@ describe('shareModalReducer', () => {
     shareToken: 'abcdefghijklmnopqrstuvwxyz123456',
     isActive: true,
     allowDownload: false,
+    allowDownloadPdf: false,
     expiresAt: null,
     createdAt: '2026-01-01T00:00:00.000Z',
     updatedAt: '2026-01-01T00:00:00.000Z',
@@ -208,6 +209,38 @@ describe('shareModalReducer', () => {
 
     state = shareModalReducer(state, { type: 'SHARE_REVOKED' });
     assert.equal(state.status, 'private');
+  });
+
+  it('tracks allowDownload and allowDownloadPdf independently and rolls back on failure', () => {
+    let state = createInitialShareModalState();
+    state = shareModalReducer(state, {
+      type: 'LOAD_SUCCESS',
+      shareInfo: { ...sampleShare, allowDownload: true, allowDownloadPdf: false },
+    });
+    assert.equal(state.status, 'shared');
+    assert.equal(state.allowDownload, true);
+    assert.equal(state.allowDownloadPdf, false);
+
+    // Optimistic PDF toggle followed by mutation failure reverts to server truth
+    state = shareModalReducer(state, {
+      type: 'SET_ALLOW_DOWNLOAD_PDF',
+      allowDownloadPdf: true,
+    });
+    assert.equal(state.allowDownloadPdf, true);
+
+    state = shareModalReducer(state, { type: 'MUTATION_START' });
+    state = shareModalReducer(state, { type: 'MUTATION_FAILURE' });
+    assert.equal(state.status, 'shared');
+    assert.equal(state.allowDownloadPdf, false);
+    assert.equal(state.allowDownload, true);
+
+    // Successful update persists new PDF permission
+    state = shareModalReducer(state, {
+      type: 'SHARE_UPDATED',
+      shareInfo: { ...sampleShare, allowDownload: true, allowDownloadPdf: true },
+    });
+    assert.equal(state.allowDownload, true);
+    assert.equal(state.allowDownloadPdf, true);
   });
 });
 

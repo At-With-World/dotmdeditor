@@ -10,9 +10,11 @@ export interface ActiveDocumentControls {
   readonly isSynced: boolean;
   readonly isSaving: boolean;
   readonly isShared: boolean;
+  readonly isExportingPdf: boolean;
   readonly onTitleChange: (title: string) => void;
   readonly onManualSave: () => void;
   readonly onExportMarkdown: () => void;
+  readonly onExportPdf: () => void;
   readonly onOpenShare: () => void;
 }
 

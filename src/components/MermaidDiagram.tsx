@@ -69,7 +69,10 @@ export const MermaidDiagram: React.FC<MermaidDiagramProps> = ({ chart, theme }) 
 
   if (state.status === 'error') {
     return (
-      <div className="my-6 rounded-xl border border-error/30 bg-canvas-light dark:bg-canvas-dark p-4 text-xs text-text-secondary-light dark:text-text-secondary-dark">
+      <div
+        data-mermaid-status="error"
+        className="pdf-avoid-break my-6 rounded-xl border border-error/30 bg-canvas-light dark:bg-canvas-dark p-4 text-xs text-text-secondary-light dark:text-text-secondary-dark"
+      >
         <div className="flex items-center gap-2 font-medium text-error mb-1.5">
           <AlertCircle className="w-4 h-4 shrink-0" strokeWidth={1.5} />
           <span>Could not draw this diagram</span>
@@ -83,7 +86,10 @@ export const MermaidDiagram: React.FC<MermaidDiagramProps> = ({ chart, theme }) 
 
   if (state.status === 'rendering') {
     return (
-      <div className="my-6 h-28 rounded-xl border border-border-light dark:border-border-dark bg-canvas-light dark:bg-canvas-dark flex items-center justify-center text-xs text-text-muted-light dark:text-text-muted-dark">
+      <div
+        data-mermaid-status="rendering"
+        className="pdf-avoid-break my-6 h-28 rounded-xl border border-border-light dark:border-border-dark bg-canvas-light dark:bg-canvas-dark flex items-center justify-center text-xs text-text-muted-light dark:text-text-muted-dark"
+      >
         Drawing diagram...
       </div>
     );
@@ -91,7 +97,8 @@ export const MermaidDiagram: React.FC<MermaidDiagramProps> = ({ chart, theme }) 
 
   return (
     <div
-      className="my-6 rounded-xl border border-border-light dark:border-border-dark bg-canvas-light dark:bg-canvas-dark p-5 overflow-x-auto flex justify-center"
+      data-mermaid-status="rendered"
+      className="pdf-avoid-break my-6 rounded-xl border border-border-light dark:border-border-dark bg-canvas-light dark:bg-canvas-dark p-5 overflow-x-auto flex justify-center"
       dangerouslySetInnerHTML={{ __html: state.svg }}
     />
   );

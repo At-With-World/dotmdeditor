@@ -163,6 +163,16 @@ function createInMemoryEnv() {
         });
       }
     },
+    async updateAllowDownloadPdf(p) {
+      const s = shares.get(p.id);
+      if (s && s.userId === p.userId) {
+        shares.set(p.id, {
+          ...s,
+          allowDownloadPdf: p.allowDownloadPdf,
+          updatedAt: p.updatedAt,
+        });
+      }
+    },
     async updateToken(p) {
       const s = shares.get(p.id);
       if (s && s.userId === p.userId) {
@@ -194,6 +204,7 @@ function createInMemoryEnv() {
           sharedAt: s.createdAt,
           expiresAt: s.expiresAt,
           allowDownload: s.allowDownload,
+          allowDownloadPdf: s.allowDownloadPdf,
         },
       };
     },
@@ -278,6 +289,45 @@ describe('Application Use Cases (Clean Architecture, in-memory ports)', () => {
     );
     assert.equal(await env.shares.getPublicDocumentByToken(rotated.shareToken), null);
     assert.equal(await env.shares.getDocumentShare('u1', doc.id), null);
+  });
+
+  it('manages independent .md and .pdf download permissions on public links', async () => {
+    const env = createInMemoryEnv();
+    const doc = await env.documents.createDocument('u1', {
+      title: 'Guide',
+      rawContent: '# Guide\n\nContent',
+    });
+
+    const share = await env.shares.enableDocumentShare('u1', {
+      documentId: doc.id,
+      expiry: 'never',
+      allowDownload: false,
+      allowDownloadPdf: true,
+    });
+    assert.equal(share.allowDownload, false);
+    assert.equal(share.allowDownloadPdf, true);
+
+    let publicDoc = await env.shares.getPublicDocumentByToken(share.shareToken);
+    assert.equal(publicDoc?.allowDownload, false);
+    assert.equal(publicDoc?.allowDownloadPdf, true);
+
+    const updatedMd = await env.shares.updateShareAllowDownload('u1', {
+      documentId: doc.id,
+      allowDownload: true,
+    });
+    assert.equal(updatedMd.allowDownload, true);
+    assert.equal(updatedMd.allowDownloadPdf, true);
+
+    const updatedPdf = await env.shares.updateShareAllowDownloadPdf('u1', {
+      documentId: doc.id,
+      allowDownloadPdf: false,
+    });
+    assert.equal(updatedPdf.allowDownload, true);
+    assert.equal(updatedPdf.allowDownloadPdf, false);
+
+    publicDoc = await env.shares.getPublicDocumentByToken(share.shareToken);
+    assert.equal(publicDoc?.allowDownload, true);
+    assert.equal(publicDoc?.allowDownloadPdf, false);
   });
 
   it('rejects saveDocument for missing or foreign document IDs instead of creating', async () => {
@@ -373,6 +423,28 @@ describe('Application Use Cases (Clean Architecture, in-memory ports)', () => {
     assert.equal(result.reusedFolderCount, 1);
     assert.equal(result.createdFolders.length, 2);
     assert.equal(result.createdDocuments.length, 2);
+    assert.equal(result.skippedDuplicateDocumentCount, 0);
+
+    // Re-importing the exact same payload (e.g. after an interrupted batch retry) skips duplicates
+    const retryResult = await env.imports.importWorkspace('u1', {
+      targetFolderId: null,
+      folders: ['Docs', 'Docs/Guides', 'EmptyFolder'],
+      documents: [
+        {
+          folderPath: 'Docs/Guides',
+          title: 'Intro',
+          rawContent: '---\ntags: [guide]\n---\nWelcome!',
+        },
+        {
+          folderPath: null,
+          title: 'Standalone',
+          rawContent: '# Standalone',
+        },
+      ],
+    });
+    assert.equal(retryResult.createdFolders.length, 0);
+    assert.equal(retryResult.createdDocuments.length, 0);
+    assert.equal(retryResult.skippedDuplicateDocumentCount, 2);
 
     const guidesFolder = result.createdFolders.find((f) => f.name === 'Guides');
     assert.equal(guidesFolder?.parentId, existingRoot.id);

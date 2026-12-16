@@ -2,7 +2,6 @@ import React, { useEffect, useRef } from 'react';
 import { Link } from '@tanstack/react-router';
 import {
   Check,
-  Download,
   Feather,
   Globe,
   Loader2,
@@ -14,6 +13,7 @@ import {
 } from 'lucide-react';
 import type { ThemeMode } from '../domain/entities/ui';
 import { useActionFeedback } from '../lib/use-action-feedback';
+import { ExportMenu } from './ExportMenu';
 import { ThemeToggleButton } from './ThemeToggleButton';
 
 interface HeaderNavProps {
@@ -22,6 +22,7 @@ interface HeaderNavProps {
   readonly isSynced: boolean;
   readonly isSaving: boolean;
   readonly isShared: boolean;
+  readonly isExportingPdf: boolean;
   readonly isOnline: boolean;
   readonly isSidebarOpen: boolean;
   readonly showDocumentControls: boolean;
@@ -31,6 +32,7 @@ interface HeaderNavProps {
   readonly onToggleSidebar: () => void;
   readonly onManualSave: () => void;
   readonly onExportMarkdown: () => void;
+  readonly onExportPdf: () => void;
   readonly onOpenShare: () => void;
   readonly onLogout: () => void;
 }
@@ -41,6 +43,7 @@ export const HeaderNav: React.FC<HeaderNavProps> = ({
   isSynced,
   isSaving,
   isShared,
+  isExportingPdf,
   isOnline,
   isSidebarOpen,
   showDocumentControls,
@@ -50,11 +53,11 @@ export const HeaderNav: React.FC<HeaderNavProps> = ({
   onToggleSidebar,
   onManualSave,
   onExportMarkdown,
+  onExportPdf,
   onOpenShare,
   onLogout,
 }) => {
   const saveFeedback = useActionFeedback(1600);
-  const downloadFeedback = useActionFeedback(1800);
   const prevSavingRef = useRef(isSaving);
 
   useEffect(() => {
@@ -67,11 +70,6 @@ export const HeaderNav: React.FC<HeaderNavProps> = ({
       saveFeedback.reset();
     }
   }, [isSaving, isSynced, saveFeedback, showDocumentControls]);
-
-  const handleDownloadClick = () => {
-    onExportMarkdown();
-    downloadFeedback.confirm();
-  };
 
   return (
     <header className="h-14 shrink-0 border-b border-border-light dark:border-border-dark bg-surface-light dark:bg-surface-dark px-3 sm:px-4 flex items-center justify-between gap-2 z-30">
@@ -206,29 +204,14 @@ export const HeaderNav: React.FC<HeaderNavProps> = ({
               <span className="hidden lg:inline">{isShared ? 'Shared' : 'Share'}</span>
             </button>
 
-            <button
-              type="button"
-              onClick={handleDownloadClick}
-              className={`h-8 inline-flex items-center gap-1.5 px-2.5 sm:px-3 rounded-lg text-xs font-medium border micro-press cursor-pointer ${
-                downloadFeedback.isConfirmed
-                  ? 'border-success/40 bg-emerald-500/10 text-success'
-                  : 'border-border-light dark:border-border-dark bg-surface-light dark:bg-surface-dark hover:bg-surface-muted-light dark:hover:bg-surface-muted-dark text-text-primary-light dark:text-text-primary-dark'
-              }`}
-              title="Download note (.md)"
-            >
-              {downloadFeedback.isConfirmed ? (
-                <Check
-                  key={`dl-check-${downloadFeedback.cycle}`}
-                  className="w-3.5 h-3.5 micro-check-draw"
-                  strokeWidth={2}
-                />
-              ) : (
-                <Download className="w-3.5 h-3.5" strokeWidth={1.5} />
-              )}
-              <span className="hidden lg:inline">
-                {downloadFeedback.isConfirmed ? 'Downloaded' : 'Download'}
-              </span>
-            </button>
+            <ExportMenu
+              allowMarkdown
+              allowPdf
+              isExportingPdf={isExportingPdf}
+              onExportMarkdown={onExportMarkdown}
+              onExportPdf={onExportPdf}
+              compactLabel
+            />
           </>
         )}
 

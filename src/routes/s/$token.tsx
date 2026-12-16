@@ -1,14 +1,15 @@
-import React, { useMemo } from 'react';
+import React, { useCallback, useMemo, useState } from 'react';
 import { Link, createFileRoute } from '@tanstack/react-router';
 import {
   Check,
   Clock,
   Copy,
-  Download,
   Feather,
   FileLock2,
 } from 'lucide-react';
+import { ExportMenu } from '../../components/ExportMenu';
 import { MarkdownPreview } from '../../components/MarkdownPreview';
+import { PdfPrintPortal } from '../../components/PdfPrintPortal';
 import { ThemeToggleButton } from '../../components/ThemeToggleButton';
 import {
   countWords,
@@ -16,7 +17,6 @@ import {
   formatRelativeTime,
 } from '../../domain/services/markdown';
 import { downloadMarkdownFile } from '../../infrastructure/browser/file-download';
-import { useActionFeedback } from '../../lib/use-action-feedback';
 import { useClipboardCopy } from '../../lib/use-clipboard';
 import { useTheme } from '../../lib/use-theme';
 import { getPublicDocumentByTokenFn } from '../../server/share.functions';
@@ -57,7 +57,11 @@ function PublicSharedDocumentPage() {
   const { document } = Route.useLoaderData();
   const { theme, toggleTheme } = useTheme();
   const { copied, copy } = useClipboardCopy();
-  const downloadFeedback = useActionFeedback(1800);
+  const [isExportingPdf, setIsExportingPdf] = useState(false);
+
+  const handleExportPdfDone = useCallback(() => {
+    setIsExportingPdf(false);
+  }, []);
 
   const wordCount = useMemo(
     () => (document ? countWords(document.rawContent) : 0),
@@ -156,37 +160,15 @@ function PublicSharedDocumentPage() {
             )}
           </button>
 
-          {document.allowDownload && (
-            <button
-              type="button"
-              onClick={() => {
-                downloadMarkdownFile(document.title, document.rawContent);
-                downloadFeedback.confirm();
-              }}
-              className={`h-8 inline-flex items-center gap-1.5 px-3 rounded-lg text-xs font-medium border micro-press cursor-pointer ${
-                downloadFeedback.isConfirmed
-                  ? 'border-success/40 bg-emerald-500/10 text-success'
-                  : 'border-border-light dark:border-border-dark bg-surface-light dark:bg-surface-dark hover:bg-surface-muted-light dark:hover:bg-surface-muted-dark text-text-primary-light dark:text-text-primary-dark'
-              }`}
-              title="Download note"
-            >
-              {downloadFeedback.isConfirmed ? (
-                <>
-                  <Check
-                    key={`shared-dl-${downloadFeedback.cycle}`}
-                    className="w-3.5 h-3.5 micro-check-draw"
-                    strokeWidth={2}
-                  />
-                  <span className="hidden sm:inline">Downloaded</span>
-                </>
-              ) : (
-                <>
-                  <Download className="w-3.5 h-3.5" strokeWidth={1.5} />
-                  <span className="hidden sm:inline">Download</span>
-                </>
-              )}
-            </button>
-          )}
+          <ExportMenu
+            allowMarkdown={document.allowDownload}
+            allowPdf={document.allowDownloadPdf}
+            isExportingPdf={isExportingPdf}
+            onExportMarkdown={() =>
+              downloadMarkdownFile(document.title, document.rawContent)
+            }
+            onExportPdf={() => setIsExportingPdf(true)}
+          />
 
           <ThemeToggleButton theme={theme} onToggle={toggleTheme} size="sm" />
         </div>
@@ -224,6 +206,15 @@ function PublicSharedDocumentPage() {
           dotmdeditor
         </Link>
       </footer>
+
+      {document.allowDownloadPdf && (
+        <PdfPrintPortal
+          isOpen={isExportingPdf}
+          title={document.title}
+          rawContent={document.rawContent}
+          onDone={handleExportPdfDone}
+        />
+      )}
     </div>
   );
 }

@@ -19,9 +19,16 @@ export type FormatAction =
   | 'heading'
   | 'bold'
   | 'italic'
+  | 'strikethrough'
   | 'list'
+  | 'orderedList'
   | 'checklist'
   | 'quote'
+  | 'inlineCode'
+  | 'codeBlock'
+  | 'table'
+  | 'mermaid'
+  | 'hr'
   | 'link';
 
 export interface CodeMirrorEditorHandle {
@@ -163,11 +170,26 @@ export const CodeMirrorEditor: React.FC<CodeMirrorEditorProps> = ({
             cursorOffset = selected ? insert.length : 1;
             break;
           }
+          case 'strikethrough': {
+            const inner = selected || 'strikethrough';
+            insert = `~~${inner}~~`;
+            cursorOffset = selected ? insert.length : 2;
+            break;
+          }
           case 'list': {
             const line = view.state.doc.lineAt(from);
             view.dispatch({
               changes: { from: line.from, to: line.from, insert: '- ' },
               selection: { anchor: from + 2 },
+            });
+            view.focus();
+            return;
+          }
+          case 'orderedList': {
+            const line = view.state.doc.lineAt(from);
+            view.dispatch({
+              changes: { from: line.from, to: line.from, insert: '1. ' },
+              selection: { anchor: from + 3 },
             });
             view.focus();
             return;
@@ -189,6 +211,35 @@ export const CodeMirrorEditor: React.FC<CodeMirrorEditorProps> = ({
             });
             view.focus();
             return;
+          }
+          case 'inlineCode': {
+            const inner = selected || 'code';
+            insert = `\`${inner}\``;
+            cursorOffset = selected ? insert.length : 1;
+            break;
+          }
+          case 'codeBlock': {
+            const inner = selected || '// code here';
+            insert = `\n\`\`\`ts\n${inner}\n\`\`\`\n`;
+            cursorOffset = insert.length;
+            break;
+          }
+          case 'table': {
+            insert =
+              '\n| Column 1 | Column 2 |\n| -------- | :------: |\n| Cell 1   | Cell 2   |\n';
+            cursorOffset = insert.length;
+            break;
+          }
+          case 'mermaid': {
+            insert =
+              '\n```mermaid\ngraph TD\n  A[Start] --> B{Decision}\n  B -->|Yes| C[Finish]\n  B -->|No| D[Alternate]\n```\n';
+            cursorOffset = insert.length;
+            break;
+          }
+          case 'hr': {
+            insert = '\n---\n';
+            cursorOffset = insert.length;
+            break;
           }
           case 'link': {
             const inner = selected || 'link text';

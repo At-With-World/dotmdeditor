@@ -5,6 +5,7 @@ import {
   Copy,
   Download,
   ExternalLink,
+  FileText,
   Globe,
   Loader2,
   Lock,
@@ -24,6 +25,7 @@ import {
   regenerateShareTokenFn,
   revokeDocumentShareFn,
   updateShareAllowDownloadFn,
+  updateShareAllowDownloadPdfFn,
   updateShareExpiryFn,
 } from '../server/share.functions';
 
@@ -161,6 +163,7 @@ export const ShareModal: React.FC<ShareModalProps> = ({
             documentId,
             expiry: state.expiry,
             allowDownload: state.allowDownload,
+            allowDownloadPdf: state.allowDownloadPdf,
           },
         });
         dispatch({ type: 'SHARE_ENABLED', shareInfo: created });
@@ -226,14 +229,49 @@ export const ShareModal: React.FC<ShareModalProps> = ({
       onToast(
         'success',
         nextAllowDownload
-          ? 'Readers can now download this note.'
-          : 'Downloads turned off for readers.',
+          ? 'Readers can now download this note as .md.'
+          : 'Markdown downloads turned off for readers.',
       );
     } catch (err: unknown) {
       dispatch({ type: 'MUTATION_FAILURE' });
       onToast(
         'error',
         err instanceof Error ? err.message : 'Failed to update download permission.',
+      );
+    }
+  };
+
+  const handleToggleAllowDownloadPdf = async () => {
+    const nextAllowDownloadPdf = !state.allowDownloadPdf;
+    dispatch({
+      type: 'SET_ALLOW_DOWNLOAD_PDF',
+      allowDownloadPdf: nextAllowDownloadPdf,
+    });
+    if (!isShared) return;
+
+    if (!isOnline) {
+      dispatch({ type: 'MUTATION_FAILURE' });
+      onToast('error', "You're offline. Reconnect to update PDF download settings.");
+      return;
+    }
+
+    dispatch({ type: 'MUTATION_START' });
+    try {
+      const updated = await updateShareAllowDownloadPdfFn({
+        data: { documentId, allowDownloadPdf: nextAllowDownloadPdf },
+      });
+      dispatch({ type: 'SHARE_UPDATED', shareInfo: updated });
+      onToast(
+        'success',
+        nextAllowDownloadPdf
+          ? 'Readers can now download this note as PDF.'
+          : 'PDF downloads turned off for readers.',
+      );
+    } catch (err: unknown) {
+      dispatch({ type: 'MUTATION_FAILURE' });
+      onToast(
+        'error',
+        err instanceof Error ? err.message : 'Failed to update PDF download permission.',
       );
     }
   };
@@ -454,7 +492,7 @@ export const ShareModal: React.FC<ShareModalProps> = ({
                     </p>
                   )}
 
-                  {/* Allow download toggle */}
+                  {/* Allow .md download toggle */}
                   <div className="flex items-center justify-between gap-3">
                     <div className="flex items-center gap-1.5 text-xs text-text-secondary-light dark:text-text-secondary-dark">
                       <Download className="w-3.5 h-3.5 shrink-0" />
@@ -471,11 +509,38 @@ export const ShareModal: React.FC<ShareModalProps> = ({
                           ? 'bg-brand-500'
                           : 'bg-border-light dark:bg-border-dark'
                       }`}
-                      aria-label="Toggle allow download"
+                      aria-label="Toggle allow Markdown download"
                     >
                       <span
                         className={`inline-block h-3.5 w-3.5 transform rounded-full bg-white shadow-xs transition-transform duration-200 ease-[var(--ease-calm)] ${
                           state.allowDownload ? 'translate-x-4.5' : 'translate-x-1'
+                        }`}
+                      />
+                    </button>
+                  </div>
+
+                  {/* Allow PDF download toggle */}
+                  <div className="flex items-center justify-between gap-3">
+                    <div className="flex items-center gap-1.5 text-xs text-text-secondary-light dark:text-text-secondary-dark">
+                      <FileText className="w-3.5 h-3.5 shrink-0" />
+                      <span>Allow PDF download</span>
+                    </div>
+                    <button
+                      type="button"
+                      role="switch"
+                      aria-checked={state.allowDownloadPdf}
+                      disabled={isMutating || !isOnline}
+                      onClick={() => void handleToggleAllowDownloadPdf()}
+                      className={`relative inline-flex h-5 w-9 shrink-0 items-center rounded-full transition-colors duration-200 active:scale-95 cursor-pointer disabled:opacity-50 disabled:pointer-events-none ${
+                        state.allowDownloadPdf
+                          ? 'bg-brand-500'
+                          : 'bg-border-light dark:bg-border-dark'
+                      }`}
+                      aria-label="Toggle allow PDF download"
+                    >
+                      <span
+                        className={`inline-block h-3.5 w-3.5 transform rounded-full bg-white shadow-xs transition-transform duration-200 ease-[var(--ease-calm)] ${
+                          state.allowDownloadPdf ? 'translate-x-4.5' : 'translate-x-1'
                         }`}
                       />
                     </button>

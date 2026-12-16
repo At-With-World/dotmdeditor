@@ -64,6 +64,7 @@ export function createShareUseCases(deps: ShareUseCaseDeps) {
         readonly documentId: string;
         readonly expiry: ShareExpiryOption;
         readonly allowDownload?: boolean;
+        readonly allowDownloadPdf?: boolean;
       },
     ): Promise<DocumentShareInfo> {
       await assertDocumentOwnership(input.documentId, userId);
@@ -71,6 +72,7 @@ export function createShareUseCases(deps: ShareUseCaseDeps) {
       const nowIso = clock.nowIso();
       const expiresAt = computeShareExpiresAt(input.expiry, clock.nowMs());
       const allowDownload = input.allowDownload ?? false;
+      const allowDownloadPdf = input.allowDownloadPdf ?? false;
       const existing = await shareRepo.findByDocumentForUser(input.documentId, userId);
 
       if (existing && existing.isActive && !isShareExpired(existing.expiresAt, nowIso)) {
@@ -88,11 +90,23 @@ export function createShareUseCases(deps: ShareUseCaseDeps) {
             updatedAt: nowIso,
           });
         }
+        if (
+          input.allowDownloadPdf !== undefined &&
+          input.allowDownloadPdf !== existing.allowDownloadPdf
+        ) {
+          await shareRepo.updateAllowDownloadPdf({
+            id: existing.id,
+            userId,
+            allowDownloadPdf: input.allowDownloadPdf,
+            updatedAt: nowIso,
+          });
+        }
         return {
           documentId: existing.documentId,
           shareToken: existing.shareToken,
           isActive: true,
           allowDownload: input.allowDownload ?? existing.allowDownload,
+          allowDownloadPdf: input.allowDownloadPdf ?? existing.allowDownloadPdf,
           expiresAt,
           createdAt: existing.createdAt,
           updatedAt: nowIso,
@@ -110,6 +124,7 @@ export function createShareUseCases(deps: ShareUseCaseDeps) {
         shareToken: tokenGenerator.generateShareToken(),
         isActive: true,
         allowDownload,
+        allowDownloadPdf,
         expiresAt,
         createdAt: nowIso,
         updatedAt: nowIso,
@@ -152,6 +167,7 @@ export function createShareUseCases(deps: ShareUseCaseDeps) {
         shareToken: existing.shareToken,
         isActive: true,
         allowDownload: existing.allowDownload,
+        allowDownloadPdf: existing.allowDownloadPdf,
         expiresAt,
         createdAt: existing.createdAt,
         updatedAt: nowIso,
@@ -189,6 +205,45 @@ export function createShareUseCases(deps: ShareUseCaseDeps) {
         shareToken: existing.shareToken,
         isActive: true,
         allowDownload: input.allowDownload,
+        allowDownloadPdf: existing.allowDownloadPdf,
+        expiresAt: existing.expiresAt,
+        createdAt: existing.createdAt,
+        updatedAt: nowIso,
+      };
+    },
+
+    async updateShareAllowDownloadPdf(
+      userId: string,
+      input: { readonly documentId: string; readonly allowDownloadPdf: boolean },
+    ): Promise<DocumentShareInfo> {
+      await assertDocumentOwnership(input.documentId, userId);
+
+      const existing = await shareRepo.findActiveByDocumentForUser(
+        input.documentId,
+        userId,
+      );
+      const nowIso = clock.nowIso();
+      if (!existing) {
+        throw new Error('Public sharing is not active for this document.');
+      }
+      if (isShareExpired(existing.expiresAt, nowIso)) {
+        await shareRepo.deleteByIdForUser(existing.id, userId);
+        throw new Error('Public sharing is not active for this document.');
+      }
+
+      await shareRepo.updateAllowDownloadPdf({
+        id: existing.id,
+        userId,
+        allowDownloadPdf: input.allowDownloadPdf,
+        updatedAt: nowIso,
+      });
+
+      return {
+        documentId: existing.documentId,
+        shareToken: existing.shareToken,
+        isActive: true,
+        allowDownload: existing.allowDownload,
+        allowDownloadPdf: input.allowDownloadPdf,
         expiresAt: existing.expiresAt,
         createdAt: existing.createdAt,
         updatedAt: nowIso,
@@ -225,6 +280,7 @@ export function createShareUseCases(deps: ShareUseCaseDeps) {
         shareToken: nextToken,
         isActive: true,
         allowDownload: existing.allowDownload,
+        allowDownloadPdf: existing.allowDownloadPdf,
         expiresAt: existing.expiresAt,
         createdAt: existing.createdAt,
         updatedAt: nowIso,

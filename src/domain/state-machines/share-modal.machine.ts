@@ -14,17 +14,20 @@ export type ShareModalState =
       readonly status: 'loading';
       readonly expiry: ShareExpiryOption;
       readonly allowDownload: boolean;
+      readonly allowDownloadPdf: boolean;
     }
   | {
       readonly status: 'load_error';
       readonly error: string;
       readonly expiry: ShareExpiryOption;
       readonly allowDownload: boolean;
+      readonly allowDownloadPdf: boolean;
     }
   | {
       readonly status: 'private';
       readonly expiry: ShareExpiryOption;
       readonly allowDownload: boolean;
+      readonly allowDownloadPdf: boolean;
       readonly isMutating: boolean;
     }
   | {
@@ -32,6 +35,7 @@ export type ShareModalState =
       readonly shareInfo: DocumentShareInfo;
       readonly expiry: ShareExpiryOption;
       readonly allowDownload: boolean;
+      readonly allowDownloadPdf: boolean;
       readonly substate: 'idle' | 'confirming_rotate' | 'mutating';
     };
 
@@ -41,6 +45,7 @@ export type ShareModalEvent =
   | { readonly type: 'LOAD_FAILURE'; readonly error: string }
   | { readonly type: 'SET_EXPIRY'; readonly expiry: ShareExpiryOption }
   | { readonly type: 'SET_ALLOW_DOWNLOAD'; readonly allowDownload: boolean }
+  | { readonly type: 'SET_ALLOW_DOWNLOAD_PDF'; readonly allowDownloadPdf: boolean }
   | { readonly type: 'MUTATION_START' }
   | { readonly type: 'SHARE_ENABLED'; readonly shareInfo: DocumentShareInfo }
   | { readonly type: 'SHARE_UPDATED'; readonly shareInfo: DocumentShareInfo }
@@ -50,7 +55,12 @@ export type ShareModalEvent =
   | { readonly type: 'CANCEL_ROTATE_CONFIRM' };
 
 export function createInitialShareModalState(): ShareModalState {
-  return { status: 'loading', expiry: 'never', allowDownload: false };
+  return {
+    status: 'loading',
+    expiry: 'never',
+    allowDownload: false,
+    allowDownloadPdf: false,
+  };
 }
 
 export function shareModalReducer(
@@ -63,6 +73,7 @@ export function shareModalReducer(
         status: 'loading',
         expiry: state.expiry,
         allowDownload: state.allowDownload,
+        allowDownloadPdf: state.allowDownloadPdf,
       };
 
     case 'LOAD_SUCCESS':
@@ -72,6 +83,7 @@ export function shareModalReducer(
           shareInfo: event.shareInfo,
           expiry: state.expiry,
           allowDownload: event.shareInfo.allowDownload,
+          allowDownloadPdf: event.shareInfo.allowDownloadPdf,
           substate: 'idle',
         };
       }
@@ -79,6 +91,7 @@ export function shareModalReducer(
         status: 'private',
         expiry: state.expiry,
         allowDownload: false,
+        allowDownloadPdf: false,
         isMutating: false,
       };
 
@@ -88,6 +101,7 @@ export function shareModalReducer(
         error: event.error,
         expiry: state.expiry,
         allowDownload: state.allowDownload,
+        allowDownloadPdf: state.allowDownloadPdf,
       };
 
     case 'SET_EXPIRY':
@@ -95,6 +109,9 @@ export function shareModalReducer(
 
     case 'SET_ALLOW_DOWNLOAD':
       return { ...state, allowDownload: event.allowDownload };
+
+    case 'SET_ALLOW_DOWNLOAD_PDF':
+      return { ...state, allowDownloadPdf: event.allowDownloadPdf };
 
     case 'MUTATION_START':
       if (state.status === 'private') {
@@ -112,6 +129,7 @@ export function shareModalReducer(
         shareInfo: event.shareInfo,
         expiry: state.expiry,
         allowDownload: event.shareInfo.allowDownload,
+        allowDownloadPdf: event.shareInfo.allowDownloadPdf,
         substate: 'idle',
       };
 
@@ -120,6 +138,7 @@ export function shareModalReducer(
         status: 'private',
         expiry: state.expiry,
         allowDownload: false,
+        allowDownloadPdf: false,
         isMutating: false,
       };
 
@@ -131,6 +150,7 @@ export function shareModalReducer(
         return {
           ...state,
           allowDownload: state.shareInfo.allowDownload,
+          allowDownloadPdf: state.shareInfo.allowDownloadPdf,
           substate: 'idle',
         };
       }

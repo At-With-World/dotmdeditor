@@ -119,6 +119,7 @@ export const documentShares = sqliteTable(
     shareToken: text('share_token').notNull().unique(),
     isActive: integer('is_active', { mode: 'boolean' }).notNull().default(true),
     allowDownload: integer('allow_download', { mode: 'boolean' }).notNull().default(false),
+    allowDownloadPdf: integer('allow_download_pdf', { mode: 'boolean' }).notNull().default(false),
     expiresAt: text('expires_at'),
     createdAt: text('created_at').notNull(),
     updatedAt: text('updated_at').notNull(),

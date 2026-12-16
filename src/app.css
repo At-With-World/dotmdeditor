@@ -92,6 +92,52 @@
   letter-spacing: -0.015em;
 }
 
+.prose-editorial h4,
+.prose-editorial h5,
+.prose-editorial h6 {
+  font-weight: 600;
+  letter-spacing: -0.01em;
+}
+
+.prose-editorial h5 {
+  font-size: 0.9375rem;
+}
+
+.prose-editorial h6 {
+  font-size: 0.8125rem;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  opacity: 0.8;
+}
+
+/* Nested blockquotes */
+.prose-editorial blockquote blockquote {
+  margin-top: 0.75rem;
+  margin-bottom: 0.5rem;
+}
+
+/* GFM task lists */
+.prose-editorial ul.contains-task-list {
+  list-style: none;
+  padding-left: 0.25rem;
+}
+
+.prose-editorial li.task-list-item {
+  list-style: none;
+}
+
+/* Footnotes */
+.prose-editorial .footnotes {
+  margin-top: 2.5rem;
+  padding-top: 1.25rem;
+  border-top: 1px solid var(--color-border-light);
+  font-size: 0.875rem;
+}
+
+html.dark .prose-editorial .footnotes {
+  border-top-color: var(--color-border-dark);
+}
+
 /* ==========================================================================
    Microinteraction Keyframes & Calm Motion Primitives
    All motion uses composite-only properties (transform, opacity) and
@@ -333,4 +379,111 @@ html.theme-transitioning footer {
   html.theme-transitioning footer {
     transition: none !important;
   }
+}
+
+/* ==========================================================================
+   PDF Print Sheet (offscreen on screen so Mermaid SVGs measure accurately,
+   full-page crisp light layout during print / Save as PDF)
+   ========================================================================== */
+
+.pdf-print-sheet {
+  position: fixed;
+  left: -100000px;
+  top: 0;
+  width: 190mm;
+  opacity: 0;
+  pointer-events: none;
+  background-color: #ffffff;
+  color: #1c1916;
+}
+
+@page {
+  margin: 16mm 15mm;
+  size: auto;
+}
+
+@media print {
+  html,
+  body {
+    height: auto !important;
+    min-height: 0 !important;
+    overflow: visible !important;
+    background: #ffffff !important;
+    color: #1c1916 !important;
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+
+  body > *:not(.pdf-print-sheet) {
+    display: none !important;
+  }
+
+  .no-print {
+    display: none !important;
+  }
+
+  .pdf-print-sheet {
+    position: static !important;
+    left: auto !important;
+    top: auto !important;
+    width: auto !important;
+    opacity: 1 !important;
+    pointer-events: auto !important;
+    background: #ffffff !important;
+    color: #1c1916 !important;
+  }
+
+  .pdf-print-sheet h1,
+  .pdf-print-sheet h2,
+  .pdf-print-sheet h3,
+  .pdf-print-sheet h4,
+  .pdf-print-sheet h5,
+  .pdf-print-sheet h6 {
+    break-after: avoid;
+    page-break-after: avoid;
+  }
+
+  .pdf-print-sheet .pdf-avoid-break,
+  .pdf-print-sheet blockquote,
+  .pdf-print-sheet pre,
+  .pdf-print-sheet img,
+  .pdf-print-sheet tr {
+    break-inside: avoid;
+    page-break-inside: avoid;
+  }
+
+  .pdf-print-sheet thead {
+    display: table-header-group;
+  }
+
+  /* Crisp light-paper code blocks in PDF */
+  .pdf-print-sheet .pdf-code-block {
+    background-color: #f8f6f2 !important;
+    color: #1c1916 !important;
+    border-color: #e4ddd2 !important;
+  }
+
+  .pdf-print-sheet .pdf-code-header {
+    background-color: #efeae2 !important;
+    color: #5c544b !important;
+    border-bottom-color: #e4ddd2 !important;
+  }
+
+  .pdf-print-sheet .pdf-code-block pre {
+    white-space: pre-wrap !important;
+    word-break: break-word !important;
+  }
+
+  .pdf-print-sheet .code-tok-plain { color: #1c1916 !important; }
+  .pdf-print-sheet .code-tok-comment { color: #7c7368 !important; }
+  .pdf-print-sheet .code-tok-string { color: #2f6f44 !important; }
+  .pdf-print-sheet .code-tok-keyword { color: #a64612 !important; }
+  .pdf-print-sheet .code-tok-number { color: #9a5b13 !important; }
+  .pdf-print-sheet .code-tok-function { color: #1d5b96 !important; }
+  .pdf-print-sheet .code-tok-operator { color: #5c544b !important; }
+  .pdf-print-sheet .code-tok-punctuation { color: #5c544b !important; }
+  .pdf-print-sheet .code-tok-tag { color: #b42318 !important; }
+  .pdf-print-sheet .code-tok-attr { color: #9a5b13 !important; }
+  .pdf-print-sheet .code-tok-property { color: #1d5b96 !important; }
+  .pdf-print-sheet .code-tok-boolean { color: #7c3aed !important; }
 }

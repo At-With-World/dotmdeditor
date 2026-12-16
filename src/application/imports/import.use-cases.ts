@@ -40,10 +40,19 @@ export interface ImportWorkspaceResult {
   readonly createdFolders: readonly Folder[];
   readonly createdDocuments: readonly MarkdownDocument[];
   readonly reusedFolderCount: number;
+  readonly skippedDuplicateDocumentCount: number;
 }
 
 function makeFolderKey(parentId: string | null, name: string): string {
   return `${parentId ?? '__root__'}::${name.toLowerCase()}`;
+}
+
+function makeDocumentFingerprint(
+  folderId: string | null,
+  title: string,
+  rawContent: string,
+): string {
+  return `${folderId ?? '__root__'}::${title.toLowerCase()}::${rawContent}`;
 }
 
 export function createImportUseCases(deps: ImportUseCaseDeps) {
@@ -173,12 +182,33 @@ export function createImportUseCases(deps: ImportUseCaseDeps) {
         await ensureFolderPath(folderPath);
       }
 
-      // Create all documents inside their resolved folders
+      // Load existing documents for idempotent deduplication on retries
+      const existingDocs = await documentRepo.listByUser(userId);
+      const existingDocFingerprints = new Set<string>();
+      for (const doc of existingDocs) {
+        existingDocFingerprints.add(
+          makeDocumentFingerprint(doc.folderId ?? null, doc.title, doc.rawContent),
+        );
+      }
+
+      // Create all documents inside their resolved folders (skipping exact duplicates)
       const createdDocuments: MarkdownDocument[] = [];
+      let skippedDuplicateDocumentCount = 0;
       for (const docInput of input.documents) {
         const resolvedFolderId = docInput.folderPath
           ? await ensureFolderPath(docInput.folderPath)
           : targetFolderId;
+
+        const normalizedTitle = normalizeDocumentTitle(docInput.title.slice(0, 200));
+        const fingerprint = makeDocumentFingerprint(
+          resolvedFolderId,
+          normalizedTitle,
+          docInput.rawContent,
+        );
+        if (existingDocFingerprints.has(fingerprint)) {
+          skippedDuplicateDocumentCount += 1;
+          continue;
+        }
 
         const now = clock.nowIso();
         const parsed = parseFrontmatter(docInput.rawContent);
@@ -186,7 +216,7 @@ export function createImportUseCases(deps: ImportUseCaseDeps) {
           id: idGenerator.nextId(),
           userId,
           folderId: resolvedFolderId,
-          title: normalizeDocumentTitle(docInput.title.slice(0, 200)),
+          title: normalizedTitle,
           frontmatter: parsed.frontmatter,
           rawContent: docInput.rawContent,
           bodyContent: parsed.bodyContent,
@@ -195,6 +225,7 @@ export function createImportUseCases(deps: ImportUseCaseDeps) {
         };
 
         await documentRepo.create(newDoc);
+        existingDocFingerprints.add(fingerprint);
         createdDocuments.push(newDoc);
       }
 
@@ -202,6 +233,7 @@ export function createImportUseCases(deps: ImportUseCaseDeps) {
         createdFolders,
         createdDocuments,
         reusedFolderCount,
+        skippedDuplicateDocumentCount,
       };
     },
   };

@@ -3,6 +3,7 @@ import { Link, createFileRoute } from '@tanstack/react-router';
 import { FileQuestion } from 'lucide-react';
 import { useEditorLayout } from '../../components/EditorLayoutContext';
 import { EditorWorkspace } from '../../components/EditorWorkspace';
+import { PdfPrintPortal } from '../../components/PdfPrintPortal';
 import { StatusBar } from '../../components/StatusBar';
 import type { CursorPosition, ViewMode } from '../../domain/entities/ui';
 import { countWords } from '../../domain/services/markdown';
@@ -40,6 +41,7 @@ function EditorDocumentRoute() {
 
   const [viewMode, setViewMode] = useState<ViewMode>('split');
   const [cursor, setCursor] = useState<CursorPosition>({ line: 1, ch: 1 });
+  const [isExportingPdf, setIsExportingPdf] = useState(false);
 
   const { state, isSynced, isSaving, setTitle, setRawContent, manualSave } =
     useDocumentSync({
@@ -60,6 +62,14 @@ function EditorDocumentRoute() {
     downloadMarkdownFile(state.title, state.rawContent);
   }, [state.rawContent, state.title]);
 
+  const handleExportPdf = useCallback(() => {
+    setIsExportingPdf(true);
+  }, []);
+
+  const handleExportPdfDone = useCallback(() => {
+    setIsExportingPdf(false);
+  }, []);
+
   const isShared = sharedDocIds.has(docId);
 
   const handleOpenShare = useCallback(() => {
@@ -79,9 +89,11 @@ function EditorDocumentRoute() {
       isSynced,
       isSaving,
       isShared,
+      isExportingPdf,
       onTitleChange: setTitle,
       onManualSave: manualSave,
       onExportMarkdown: handleExportMarkdown,
+      onExportPdf: handleExportPdf,
       onOpenShare: handleOpenShare,
     });
 
@@ -91,7 +103,9 @@ function EditorDocumentRoute() {
   }, [
     docId,
     handleExportMarkdown,
+    handleExportPdf,
     handleOpenShare,
+    isExportingPdf,
     isSaving,
     isShared,
     isSynced,
@@ -147,6 +161,12 @@ function EditorDocumentRoute() {
         wordCount={wordCount}
         isOnline={isOnline}
         viewMode={viewMode}
+      />
+      <PdfPrintPortal
+        isOpen={isExportingPdf}
+        title={state.title}
+        rawContent={state.rawContent}
+        onDone={handleExportPdfDone}
       />
     </div>
   );

@@ -457,7 +457,19 @@ function EditorLayout() {
           `${result.uploadedAssetCount} ${result.uploadedAssetCount === 1 ? 'image' : 'images'}`,
         );
       }
-      pushToast('success', `Imported ${parts.join(', ')}`);
+
+      if (parts.length === 0 && result.skippedDuplicateDocumentCount > 0) {
+        pushToast(
+          'success',
+          `All ${result.skippedDuplicateDocumentCount} ${result.skippedDuplicateDocumentCount === 1 ? 'note was' : 'notes were'} already imported (no duplicates created).`,
+        );
+      } else {
+        const dupSuffix =
+          result.skippedDuplicateDocumentCount > 0
+            ? ` (${result.skippedDuplicateDocumentCount} ${result.skippedDuplicateDocumentCount === 1 ? 'duplicate' : 'duplicates'} skipped)`
+            : '';
+        pushToast('success', `Imported ${parts.join(', ')}${dupSuffix}`);
+      }
 
       const singleDoc = result.createdDocuments[0];
       if (
@@ -547,6 +559,7 @@ function EditorLayout() {
           isSynced={activeControls?.isSynced ?? true}
           isSaving={activeControls?.isSaving ?? false}
           isShared={activeControls?.isShared ?? false}
+          isExportingPdf={activeControls?.isExportingPdf ?? false}
           isOnline={isOnline}
           isSidebarOpen={isSidebarOpen}
           showDocumentControls={activeControls !== null}
@@ -556,6 +569,7 @@ function EditorLayout() {
           onToggleSidebar={() => setIsSidebarOpen((prev) => !prev)}
           onManualSave={() => activeControls?.onManualSave()}
           onExportMarkdown={() => activeControls?.onExportMarkdown()}
+          onExportPdf={() => activeControls?.onExportPdf()}
           onOpenShare={() => activeControls?.onOpenShare()}
           onLogout={() => void handleLogout()}
         />
