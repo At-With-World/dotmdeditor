@@ -26,12 +26,14 @@ export type FormatAction =
 
 export interface CodeMirrorEditorHandle {
   readonly applyFormat: (action: FormatAction) => void;
+  readonly insertText: (text: string) => void;
 }
 
 interface CodeMirrorEditorProps {
   readonly value: string;
   readonly onChange: (value: string) => void;
   readonly onCursorChange: (pos: CursorPosition) => void;
+  readonly onImageFiles?: (files: File[]) => void;
   readonly theme: ThemeMode;
   readonly editorRef?: React.Ref<CodeMirrorEditorHandle>;
 }
@@ -110,6 +112,7 @@ export const CodeMirrorEditor: React.FC<CodeMirrorEditorProps> = ({
   value,
   onChange,
   onCursorChange,
+  onImageFiles,
   theme,
   editorRef,
 }) => {
@@ -118,10 +121,12 @@ export const CodeMirrorEditor: React.FC<CodeMirrorEditorProps> = ({
   const themeCompartmentRef = useRef(new Compartment());
   const onChangeRef = useRef(onChange);
   const onCursorChangeRef = useRef(onCursorChange);
+  const onImageFilesRef = useRef(onImageFiles);
   const isExternalUpdateRef = useRef(false);
 
   onChangeRef.current = onChange;
   onCursorChangeRef.current = onCursorChange;
+  onImageFilesRef.current = onImageFiles;
 
   useImperativeHandle(
     editorRef,
@@ -199,6 +204,16 @@ export const CodeMirrorEditor: React.FC<CodeMirrorEditorProps> = ({
         });
         view.focus();
       },
+      insertText(text: string) {
+        const view = viewRef.current;
+        if (!view) return;
+        const { from, to } = view.state.selection.main;
+        view.dispatch({
+          changes: { from, to, insert: text },
+          selection: { anchor: from + text.length },
+        });
+        view.focus();
+      },
     }),
     [],
   );
@@ -221,6 +236,34 @@ export const CodeMirrorEditor: React.FC<CodeMirrorEditorProps> = ({
         cmPlaceholder('Start writing'),
         keymap.of([...defaultKeymap, ...historyKeymap, indentWithTab]),
         themeCompartmentRef.current.of(themeExt),
+        EditorView.domEventHandlers({
+          paste(event) {
+            const handler = onImageFilesRef.current;
+            if (!handler || !event.clipboardData) return false;
+            const imageFiles: File[] = [];
+            for (const item of Array.from(event.clipboardData.items)) {
+              if (item.kind === 'file' && item.type.startsWith('image/')) {
+                const file = item.getAsFile();
+                if (file) imageFiles.push(file);
+              }
+            }
+            if (imageFiles.length === 0) return false;
+            event.preventDefault();
+            handler(imageFiles);
+            return true;
+          },
+          drop(event) {
+            const handler = onImageFilesRef.current;
+            if (!handler || !event.dataTransfer) return false;
+            const imageFiles = Array.from(event.dataTransfer.files).filter((f) =>
+              f.type.startsWith('image/'),
+            );
+            if (imageFiles.length === 0) return false;
+            event.preventDefault();
+            handler(imageFiles);
+            return true;
+          },
+        }),
         EditorView.updateListener.of((update) => {
           if (update.docChanged && !isExternalUpdateRef.current) {
             onChangeRef.current(update.state.doc.toString());

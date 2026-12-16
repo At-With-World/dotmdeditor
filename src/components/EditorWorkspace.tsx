@@ -4,14 +4,18 @@ import {
   BookOpen,
   Columns2,
   Heading2,
+  ImagePlus,
   Italic,
   Link2,
   List,
   ListChecks,
+  Loader2,
   PenLine,
   Quote,
 } from 'lucide-react';
 import type { CursorPosition, ThemeMode, ViewMode } from '../domain/entities/ui';
+import { extractAltTextFromFilename } from '../domain/services/asset-utils';
+import { uploadImageAsset } from '../infrastructure/browser/asset-upload';
 import {
   CodeMirrorEditor,
   type CodeMirrorEditorHandle,
@@ -26,6 +30,8 @@ interface EditorWorkspaceProps {
   readonly viewMode: ViewMode;
   readonly onViewModeChange: (mode: ViewMode) => void;
   readonly theme: ThemeMode;
+  readonly isOnline?: boolean;
+  readonly onToast?: (type: 'success' | 'error', message: string) => void;
 }
 
 const FORMAT_TOOLS: ReadonlyArray<{
@@ -67,8 +73,11 @@ export const EditorWorkspace: React.FC<EditorWorkspaceProps> = ({
   viewMode,
   onViewModeChange,
   theme,
+  isOnline = true,
+  onToast,
 }) => {
   const editorRef = useRef<CodeMirrorEditorHandle | null>(null);
+  const imageInputRef = useRef<HTMLInputElement | null>(null);
   const segmentedRef = useRef<HTMLDivElement | null>(null);
   const modeButtonRefs = useRef<Record<ViewMode, HTMLButtonElement | null>>({
     edit: null,
@@ -80,6 +89,7 @@ export const EditorWorkspace: React.FC<EditorWorkspaceProps> = ({
     readonly width: number;
   } | null>(null);
   const [recentFormat, setRecentFormat] = useState<FormatAction | null>(null);
+  const [isUploadingImage, setIsUploadingImage] = useState(false);
   const formatTimerRef = useRef<number | null>(null);
 
   const canEdit = viewMode === 'edit' || viewMode === 'split';
@@ -132,31 +142,110 @@ export const EditorWorkspace: React.FC<EditorWorkspaceProps> = ({
     }
   };
 
+  const handleUploadImages = useCallback(
+    async (files: File[]) => {
+      if (files.length === 0) return;
+      if (!isOnline) {
+        onToast?.('error', 'You are offline. Reconnect to upload images.');
+        return;
+      }
+
+      setIsUploadingImage(true);
+      const insertedSnippets: string[] = [];
+      let failedCount = 0;
+      let lastError = '';
+
+      try {
+        for (const file of files) {
+          try {
+            const uploaded = await uploadImageAsset(file);
+            const alt = extractAltTextFromFilename(uploaded.filename);
+            insertedSnippets.push(`![${alt}](${uploaded.url})`);
+          } catch (err: unknown) {
+            failedCount += 1;
+            lastError =
+              err instanceof Error ? err.message : 'Failed to upload image.';
+          }
+        }
+
+        if (insertedSnippets.length > 0) {
+          editorRef.current?.insertText(`${insertedSnippets.join('\n')}\n`);
+          if (failedCount === 0) {
+            onToast?.(
+              'success',
+              insertedSnippets.length === 1
+                ? 'Image uploaded'
+                : `${insertedSnippets.length} images uploaded`,
+            );
+          }
+        }
+
+        if (failedCount > 0) {
+          onToast?.('error', lastError);
+        }
+      } finally {
+        setIsUploadingImage(false);
+        if (imageInputRef.current) {
+          imageInputRef.current.value = '';
+        }
+      }
+    },
+    [isOnline, onToast],
+  );
+
   return (
     <div className="flex-1 flex flex-col min-w-0 h-full bg-canvas-light dark:bg-canvas-dark overflow-hidden">
       {/* Formatting & View Mode Toolbar */}
       <div className="h-11 shrink-0 border-b border-border-light dark:border-border-dark px-3 sm:px-4 flex items-center justify-between gap-2 bg-surface-light dark:bg-surface-dark">
         <div className="flex items-center gap-0.5 overflow-x-auto">
           {canEdit ? (
-            FORMAT_TOOLS.map(({ action, label, icon: Icon }) => {
-              const isFlashing = recentFormat === action;
-              return (
-                <button
-                  key={action}
-                  type="button"
-                  onClick={() => handleApplyFormat(action)}
-                  className={`h-8 w-8 inline-flex items-center justify-center rounded-lg micro-press shrink-0 cursor-pointer ${
-                    isFlashing
-                      ? 'bg-brand-500/15 text-brand-500 dark:text-accent-soft'
-                      : 'text-text-secondary-light dark:text-text-secondary-dark hover:bg-surface-muted-light dark:hover:bg-surface-muted-dark hover:text-text-primary-light dark:hover:text-text-primary-dark'
-                  }`}
-                  title={label}
-                  aria-label={label}
-                >
-                  <Icon className="w-4 h-4" strokeWidth={1.5} />
-                </button>
-              );
-            })
+            <>
+              {FORMAT_TOOLS.map(({ action, label, icon: Icon }) => {
+                const isFlashing = recentFormat === action;
+                return (
+                  <button
+                    key={action}
+                    type="button"
+                    onClick={() => handleApplyFormat(action)}
+                    className={`h-8 w-8 inline-flex items-center justify-center rounded-lg micro-press shrink-0 cursor-pointer ${
+                      isFlashing
+                        ? 'bg-brand-500/15 text-brand-500 dark:text-accent-soft'
+                        : 'text-text-secondary-light dark:text-text-secondary-dark hover:bg-surface-muted-light dark:hover:bg-surface-muted-dark hover:text-text-primary-light dark:hover:text-text-primary-dark'
+                    }`}
+                    title={label}
+                    aria-label={label}
+                  >
+                    <Icon className="w-4 h-4" strokeWidth={1.5} />
+                  </button>
+                );
+              })}
+              <input
+                ref={imageInputRef}
+                type="file"
+                accept="image/png,image/jpeg,image/gif,image/webp,image/svg+xml,image/avif"
+                multiple
+                className="hidden"
+                onChange={(e) => {
+                  if (e.target.files) {
+                    void handleUploadImages(Array.from(e.target.files));
+                  }
+                }}
+              />
+              <button
+                type="button"
+                disabled={isUploadingImage || !isOnline}
+                onClick={() => imageInputRef.current?.click()}
+                className="h-8 w-8 inline-flex items-center justify-center rounded-lg micro-press shrink-0 cursor-pointer text-text-secondary-light dark:text-text-secondary-dark hover:bg-surface-muted-light dark:hover:bg-surface-muted-dark hover:text-text-primary-light dark:hover:text-text-primary-dark disabled:opacity-45 disabled:pointer-events-none"
+                title="Insert image (max 1 MB)"
+                aria-label="Insert image"
+              >
+                {isUploadingImage ? (
+                  <Loader2 className="w-4 h-4 animate-spin" strokeWidth={1.5} />
+                ) : (
+                  <ImagePlus className="w-4 h-4" strokeWidth={1.5} />
+                )}
+              </button>
+            </>
           ) : (
             <span className="text-xs text-text-muted-light dark:text-text-muted-dark px-2 micro-pane-in">
               Reading view
@@ -228,6 +317,7 @@ export const EditorWorkspace: React.FC<EditorWorkspaceProps> = ({
               value={rawContent}
               onChange={onContentChange}
               onCursorChange={onCursorChange}
+              onImageFiles={(files) => void handleUploadImages(files)}
               theme={theme}
             />
           </div>

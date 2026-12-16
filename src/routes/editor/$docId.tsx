@@ -139,6 +139,8 @@ function EditorDocumentRoute() {
         viewMode={viewMode}
         onViewModeChange={setViewMode}
         theme={theme}
+        isOnline={isOnline}
+        onToast={pushToast}
       />
       <StatusBar
         line={cursor.line}

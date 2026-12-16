@@ -137,6 +137,17 @@ export const MarkdownPreview: React.FC<MarkdownPreviewProps> = ({ rawContent, th
             remarkPlugins={[remarkGfm, remarkMath]}
             rehypePlugins={[rehypeKatex]}
             components={{
+              img({ src, alt, ...props }) {
+                return (
+                  <img
+                    src={src}
+                    alt={alt ?? ''}
+                    loading="lazy"
+                    className="rounded-xl max-w-full h-auto border border-border-light dark:border-border-dark"
+                    {...props}
+                  />
+                );
+              },
               pre({ children }) {
                 return <>{children}</>;
               },

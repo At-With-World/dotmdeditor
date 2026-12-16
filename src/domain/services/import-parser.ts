@@ -1,10 +1,15 @@
 import { DEFAULT_DOCUMENT_TITLE } from '../entities/document.ts';
 import { DEFAULT_FOLDER_NAME } from '../entities/folder.ts';
+import {
+  getImageMimeType,
+  isImageFilename,
+  MAX_IMAGE_ASSET_BYTES,
+  MAX_IMPORT_ASSETS,
+} from './asset-utils.ts';
 
 export const MAX_IMPORT_FOLDERS = 200;
-export const MAX_IMPORT_DOCUMENTS = 200;
 export const MAX_IMPORT_FOLDER_DEPTH = 20;
-export const MAX_ZIP_ENTRIES = 10_000;
+export const MAX_IMPORT_DOCUMENTS = 200;
 export const MAX_SINGLE_FILE_BYTES = 5 * 1024 * 1024;
 export const MAX_TOTAL_UNCOMPRESSED_BYTES = 25 * 1024 * 1024;
 
@@ -15,9 +20,23 @@ export interface ImportDocumentItem {
   readonly sourcePath: string;
 }
 
+export interface ImportAssetItem {
+  readonly sourcePath: string;
+  readonly filename: string;
+  readonly mimeType: string;
+  readonly bytes: Uint8Array;
+}
+
+export interface OversizedAssetItem {
+  readonly sourcePath: string;
+  readonly size: number;
+}
+
 export interface ImportPlan {
   readonly folders: readonly string[];
   readonly documents: readonly ImportDocumentItem[];
+  readonly assets: readonly ImportAssetItem[];
+  readonly oversizedAssets: readonly OversizedAssetItem[];
   readonly skippedFiles: readonly string[];
 }
 
@@ -25,6 +44,9 @@ export interface RawArchiveEntry {
   readonly path: string;
   readonly isDirectory: boolean;
   readonly content?: string;
+  readonly binaryContent?: Uint8Array;
+  readonly mimeType?: string;
+  readonly oversizedBytes?: number;
 }
 
 export interface ImportFileLike {
@@ -100,8 +122,12 @@ function sanitizeFolderPath(folderPath: string): string {
 export function buildImportPlanFromEntries(
   entries: readonly RawArchiveEntry[],
 ): ImportPlan {
-  const folderSet = new Set<string>();
+  const explicitDirs = new Set<string>();
+  const docFolders = new Set<string>();
+  const assetFolders = new Set<string>();
   const documents: ImportDocumentItem[] = [];
+  const assets: ImportAssetItem[] = [];
+  const oversizedAssets: OversizedAssetItem[] = [];
   const skippedFiles: string[] = [];
 
   for (const entry of entries) {
@@ -111,7 +137,7 @@ export function buildImportPlanFromEntries(
     }
 
     if (entry.isDirectory) {
-      addFolderAndAncestors(folderSet, normalized);
+      addFolderAndAncestors(explicitDirs, normalized);
       continue;
     }
 
@@ -119,26 +145,67 @@ export function buildImportPlanFromEntries(
     const rawFolderPath = lastSlash >= 0 ? normalized.slice(0, lastSlash) : null;
     const filename = lastSlash >= 0 ? normalized.slice(lastSlash + 1) : normalized;
 
-    if (!isMarkdownFilename(filename)) {
-      skippedFiles.push(normalized);
+    if (isMarkdownFilename(filename)) {
+      let folderPath: string | null = null;
+      if (rawFolderPath) {
+        addFolderAndAncestors(docFolders, rawFolderPath);
+        folderPath = sanitizeFolderPath(rawFolderPath);
+      }
+
+      documents.push({
+        folderPath,
+        title: extractTitleFromFilename(filename),
+        rawContent: stripUtf8Bom(entry.content ?? ''),
+        sourcePath: normalized,
+      });
       continue;
     }
 
-    let folderPath: string | null = null;
-    if (rawFolderPath) {
-      addFolderAndAncestors(folderSet, rawFolderPath);
-      folderPath = sanitizeFolderPath(rawFolderPath);
+    if (isImageFilename(filename)) {
+      if (rawFolderPath) {
+        addFolderAndAncestors(assetFolders, rawFolderPath);
+      }
+
+      if (entry.oversizedBytes !== undefined) {
+        oversizedAssets.push({
+          sourcePath: normalized,
+          size: entry.oversizedBytes,
+        });
+        continue;
+      }
+
+      if (entry.binaryContent && entry.binaryContent.byteLength > 0) {
+        if (entry.binaryContent.byteLength > MAX_IMAGE_ASSET_BYTES) {
+          oversizedAssets.push({
+            sourcePath: normalized,
+            size: entry.binaryContent.byteLength,
+          });
+          continue;
+        }
+        const mimeType = entry.mimeType ?? getImageMimeType(filename) ?? 'image/png';
+        assets.push({
+          sourcePath: normalized,
+          filename,
+          mimeType,
+          bytes: entry.binaryContent,
+        });
+        continue;
+      }
     }
 
-    documents.push({
-      folderPath,
-      title: extractTitleFromFilename(filename),
-      rawContent: stripUtf8Bom(entry.content ?? ''),
-      sourcePath: normalized,
-    });
+    skippedFiles.push(normalized);
   }
 
-  const sortedFolders = [...folderSet].sort((a, b) => {
+  // Keep all folders that contain markdown documents, plus explicit empty folders
+  // that are NOT purely media/asset directories.
+  const finalFolderSet = new Set<string>(docFolders);
+  for (const dir of explicitDirs) {
+    if (docFolders.has(dir) || !assetFolders.has(dir)) {
+      finalFolderSet.add(dir);
+    }
+  }
+
+  const sortedFolders = [...finalFolderSet].sort((a, b) => {
     const depthA = a.split('/').length;
     const depthB = b.split('/').length;
     if (depthA !== depthB) return depthA - depthB;
@@ -155,10 +222,17 @@ export function buildImportPlanFromEntries(
       `Import exceeds the maximum of ${MAX_IMPORT_DOCUMENTS} notes (found ${documents.length}).`,
     );
   }
+  if (assets.length > MAX_IMPORT_ASSETS) {
+    throw new Error(
+      `Import exceeds the maximum of ${MAX_IMPORT_ASSETS} image assets (found ${assets.length}).`,
+    );
+  }
 
   return {
     folders: sortedFolders,
     documents,
+    assets,
+    oversizedAssets,
     skippedFiles,
   };
 }
@@ -171,7 +245,6 @@ async function inflateRaw(
     throw new Error('This browser does not support ZIP decompression.');
   }
 
-  const effectiveLimit = Math.min(maxBytes, MAX_SINGLE_FILE_BYTES);
   const ds = new DecompressionStream('deflate-raw');
   const writer = ds.writable.getWriter();
   const copy = new Uint8Array(compressed.byteLength);
@@ -187,12 +260,9 @@ async function inflateRaw(
     if (done) break;
     chunks.push(value);
     totalLength += value.byteLength;
-    if (totalLength > effectiveLimit) {
+    if (totalLength > maxBytes) {
       await reader.cancel();
-      if (effectiveLimit < MAX_SINGLE_FILE_BYTES) {
-        throw new Error('Total uncompressed markdown content exceeds the 25 MB limit.');
-      }
-      throw new Error('A file inside the ZIP archive exceeds the 5 MB limit.');
+      throw new Error('SIZE_LIMIT_EXCEEDED');
     }
   }
 
@@ -239,9 +309,6 @@ export async function parseZipArchive(
   }
 
   const totalEntries = view.getUint16(eocdOffset + 10, true);
-  if (totalEntries > MAX_ZIP_ENTRIES) {
-    throw new Error(`ZIP archive exceeds the maximum of ${MAX_ZIP_ENTRIES} entries.`);
-  }
   const centralDirOffset = view.getUint32(eocdOffset + 16, true);
   if (centralDirOffset >= bytes.byteLength) {
     throw new Error('Invalid or corrupted ZIP file.');
@@ -289,22 +356,32 @@ export async function parseZipArchive(
     }
 
     const filename = normalized.split('/').pop() ?? normalized;
-    if (!isMarkdownFilename(filename)) {
-      // Skip decompressing non-markdown files, but record them so UI can report skipped count
+    const isMd = isMarkdownFilename(filename);
+    const imageMime = !isMd ? getImageMimeType(filename) : null;
+
+    if (!isMd && !imageMime) {
+      // Skip decompressing unsupported files, but record them so UI can report skipped count
       entries.push({ path: normalized, isDirectory: false });
       continue;
     }
 
-    if (uncompressedSize > MAX_SINGLE_FILE_BYTES) {
-      throw new Error(`"${filename}" exceeds the 5 MB file size limit.`);
+    if (imageMime && uncompressedSize > MAX_IMAGE_ASSET_BYTES) {
+      entries.push({
+        path: normalized,
+        isDirectory: false,
+        mimeType: imageMime,
+        oversizedBytes: uncompressedSize,
+      });
+      continue;
     }
-    if (compressionMethod === 0 && compressedSize > MAX_SINGLE_FILE_BYTES) {
+
+    if (isMd && uncompressedSize > MAX_SINGLE_FILE_BYTES) {
       throw new Error(`"${filename}" exceeds the 5 MB file size limit.`);
     }
 
-    const remainingBytes = MAX_TOTAL_UNCOMPRESSED_BYTES - totalUncompressedBytes;
-    if (remainingBytes < 0 || uncompressedSize > remainingBytes) {
-      throw new Error('Total uncompressed markdown content exceeds the 25 MB limit.');
+    totalUncompressedBytes += uncompressedSize;
+    if (totalUncompressedBytes > MAX_TOTAL_UNCOMPRESSED_BYTES) {
+      throw new Error('Total uncompressed archive content exceeds the 25 MB limit.');
     }
 
     if (localHeaderOffset + 30 > bytes.byteLength) {
@@ -324,32 +401,61 @@ export async function parseZipArchive(
     }
 
     const compressedSlice = bytes.subarray(dataStart, dataEnd);
+    const maxFileBytes = imageMime ? MAX_IMAGE_ASSET_BYTES : MAX_SINGLE_FILE_BYTES;
     let uncompressedBytes: Uint8Array;
 
     if (compressionMethod === 0) {
-      if (compressedSlice.byteLength > remainingBytes) {
-        throw new Error('Total uncompressed markdown content exceeds the 25 MB limit.');
-      }
       uncompressedBytes = compressedSlice;
     } else if (compressionMethod === 8) {
-      uncompressedBytes = await inflateRaw(compressedSlice, remainingBytes);
+      try {
+        uncompressedBytes = await inflateRaw(compressedSlice, maxFileBytes);
+      } catch (err: unknown) {
+        if (err instanceof Error && err.message === 'SIZE_LIMIT_EXCEEDED') {
+          if (imageMime) {
+            entries.push({
+              path: normalized,
+              isDirectory: false,
+              mimeType: imageMime,
+              oversizedBytes: MAX_IMAGE_ASSET_BYTES + 1,
+            });
+            continue;
+          }
+          throw new Error(`"${filename}" exceeds the 5 MB file size limit.`);
+        }
+        throw err;
+      }
     } else {
       throw new Error(
         `Unsupported ZIP compression method (${compressionMethod}) for "${filename}".`,
       );
     }
 
-    totalUncompressedBytes += uncompressedBytes.byteLength;
-    if (totalUncompressedBytes > MAX_TOTAL_UNCOMPRESSED_BYTES) {
-      throw new Error('Total uncompressed markdown content exceeds the 25 MB limit.');
+    if (isMd) {
+      const content = stripUtf8Bom(utf8Decoder.decode(uncompressedBytes));
+      entries.push({
+        path: normalized,
+        isDirectory: false,
+        content,
+      });
+    } else if (imageMime) {
+      if (uncompressedBytes.byteLength > MAX_IMAGE_ASSET_BYTES) {
+        entries.push({
+          path: normalized,
+          isDirectory: false,
+          mimeType: imageMime,
+          oversizedBytes: uncompressedBytes.byteLength,
+        });
+      } else {
+        const copy = new Uint8Array(uncompressedBytes.byteLength);
+        copy.set(uncompressedBytes);
+        entries.push({
+          path: normalized,
+          isDirectory: false,
+          binaryContent: copy,
+          mimeType: imageMime,
+        });
+      }
     }
-
-    const content = stripUtf8Bom(utf8Decoder.decode(uncompressedBytes));
-    entries.push({
-      path: normalized,
-      isDirectory: false,
-      content,
-    });
   }
 
   return entries;

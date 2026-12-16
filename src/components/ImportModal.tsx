@@ -1,9 +1,11 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertCircle,
+  AlertTriangle,
   FileArchive,
   FileText,
   Folder as FolderIcon,
+  Image as ImageIcon,
   Info,
   Loader2,
   Upload,
@@ -11,13 +13,22 @@ import {
 } from 'lucide-react';
 import type { ImportWorkspaceResult } from '../application/imports/import.use-cases';
 import type { Folder } from '../domain/entities/folder';
+import {
+  formatBytes,
+  rewriteMarkdownImageLinks,
+} from '../domain/services/asset-utils';
 import { flattenFoldersForSelect } from '../domain/services/folder-tree';
 import {
   parseImportFiles,
   type ImportDocumentItem,
   type ImportPlan,
 } from '../domain/services/import-parser';
+import { uploadImageAsset } from '../infrastructure/browser/asset-upload';
 import { importWorkspaceFn } from '../server/import.functions';
+
+export interface ImportCompleteSummary extends ImportWorkspaceResult {
+  readonly uploadedAssetCount: number;
+}
 
 interface ImportModalProps {
   readonly isOpen: boolean;
@@ -25,7 +36,7 @@ interface ImportModalProps {
   readonly initialFolderId: string | null;
   readonly isOnline: boolean;
   readonly onClose: () => void;
-  readonly onImportSuccess: (result: ImportWorkspaceResult) => void;
+  readonly onImportSuccess: (result: ImportCompleteSummary) => void;
 }
 
 interface PreviewTreeNode {
@@ -95,6 +106,7 @@ export const ImportModal: React.FC<ImportModalProps> = ({
   const [plan, setPlan] = useState<ImportPlan | null>(null);
   const [isParsing, setIsParsing] = useState(false);
   const [isImporting, setIsImporting] = useState(false);
+  const [importProgress, setImportProgress] = useState<string | null>(null);
   const [isDragging, setIsDragging] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -106,6 +118,7 @@ export const ImportModal: React.FC<ImportModalProps> = ({
       setError(null);
       setIsParsing(false);
       setIsImporting(false);
+      setImportProgress(null);
       setIsDragging(false);
     }
   }, [isOpen, initialFolderId]);
@@ -145,8 +158,8 @@ export const ImportModal: React.FC<ImportModalProps> = ({
       if (parsed.documents.length === 0 && parsed.folders.length === 0) {
         setPlan(null);
         setError(
-          parsed.skippedFiles.length > 0
-            ? 'No Markdown (.md) files or folders found.'
+          parsed.skippedFiles.length > 0 || parsed.assets.length > 0
+            ? 'No Markdown (.md) files or folders were found in the selected files.'
             : 'The selected file is empty.',
         );
       } else {
@@ -169,6 +182,7 @@ export const ImportModal: React.FC<ImportModalProps> = ({
     setPlan(null);
     setSelectedFileNames([]);
     setError(null);
+    setImportProgress(null);
     if (fileInputRef.current) {
       fileInputRef.current.value = '';
     }
@@ -177,32 +191,78 @@ export const ImportModal: React.FC<ImportModalProps> = ({
   const handleConfirmImport = async () => {
     if (!plan || isImporting) return;
     if (!isOnline) {
-      setError("You're offline. Reconnect to import notes.");
+      setError('You are offline. Reconnect to import notes.');
       return;
     }
 
     setIsImporting(true);
     setError(null);
+
     try {
+      const assetUrlByPath = new Map<string, string>();
+      const totalAssets = plan.assets.length;
+
+      if (totalAssets > 0) {
+        let uploaded = 0;
+        const concurrency = 4;
+        let nextIndex = 0;
+
+        const uploadWorker = async () => {
+          while (nextIndex < totalAssets) {
+            const currentIndex = nextIndex++;
+            const asset = plan.assets[currentIndex];
+            if (!asset) continue;
+
+            setImportProgress(`Uploading images (${uploaded + 1}/${totalAssets})...`);
+            const bufferCopy = new Uint8Array(asset.bytes.byteLength);
+            bufferCopy.set(asset.bytes);
+            const blob = new Blob([bufferCopy], { type: asset.mimeType });
+            const res = await uploadImageAsset(blob, asset.filename);
+            assetUrlByPath.set(asset.sourcePath, res.url);
+            uploaded += 1;
+            setImportProgress(`Uploading images (${uploaded}/${totalAssets})...`);
+          }
+        };
+
+        await Promise.all(
+          Array.from({ length: Math.min(concurrency, totalAssets) }, () =>
+            uploadWorker(),
+          ),
+        );
+      }
+
+      setImportProgress('Creating folders & notes...');
+
+      const rewrittenDocuments = plan.documents.map((doc) => ({
+        folderPath: doc.folderPath,
+        title: doc.title,
+        rawContent: rewriteMarkdownImageLinks(
+          doc.rawContent,
+          doc.sourcePath,
+          assetUrlByPath,
+        ),
+      }));
+
       const result = await importWorkspaceFn({
         data: {
           targetFolderId,
           folders: [...plan.folders],
-          documents: plan.documents.map((d) => ({
-            folderPath: d.folderPath,
-            title: d.title,
-            rawContent: d.rawContent,
-          })),
+          documents: rewrittenDocuments,
         },
       });
-      onImportSuccess(result);
+
+      onImportSuccess({
+        ...result,
+        uploadedAssetCount: assetUrlByPath.size,
+      });
       onClose();
     } catch (err: unknown) {
       setError(
-        err instanceof Error ? err.message : 'Could not import notes. Try again.',
+        err instanceof Error ? err.message : 'Failed to import notes. Please try again.',
       );
     } finally {
       setIsImporting(false);
+      setImportProgress(null);
     }
   };
 
@@ -237,7 +297,7 @@ export const ImportModal: React.FC<ImportModalProps> = ({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4 micro-backdrop-in"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4"
       onClick={() => {
         if (!isImporting) onClose();
       }}
@@ -246,7 +306,7 @@ export const ImportModal: React.FC<ImportModalProps> = ({
         role="dialog"
         aria-modal="true"
         aria-labelledby="import-modal-title"
-        className="w-full max-w-lg rounded-2xl border border-border-light dark:border-border-dark bg-surface-light dark:bg-surface-dark shadow-xl overflow-hidden flex flex-col max-h-[85vh] micro-dialog-in"
+        className="w-full max-w-lg rounded-2xl border border-border-light dark:border-border-dark bg-surface-light dark:bg-surface-dark shadow-xl overflow-hidden flex flex-col max-h-[85vh]"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Header */}
@@ -259,8 +319,8 @@ export const ImportModal: React.FC<ImportModalProps> = ({
               Import notes
             </h2>
             <p className="text-xs text-text-muted-light dark:text-text-muted-dark mt-0.5">
-              Import <span className="font-mono">.md</span> files, or a{' '}
-              <span className="font-mono">.zip</span> archive with its folders intact.
+              Import <span className="font-mono">.md</span> files directly or a{' '}
+              <span className="font-mono">.zip</span> archive with folders &amp; image assets (max 1 MB/image).
             </p>
           </div>
           <button
@@ -291,7 +351,7 @@ export const ImportModal: React.FC<ImportModalProps> = ({
               onChange={(e) => setTargetFolderId(e.target.value || null)}
               className="w-full h-9 px-3 rounded-lg text-sm bg-canvas-light dark:bg-canvas-dark border border-border-light dark:border-border-dark text-text-primary-light dark:text-text-primary-dark focus:outline-none focus:ring-2 focus:ring-brand-500/40 focus:border-brand-500 disabled:opacity-50"
             >
-              <option value="">Top level (no folder)</option>
+              <option value="">Root (No folder)</option>
               {folderOptions.map((opt) => (
                 <option key={opt.id} value={opt.id}>
                   {'\u00A0'.repeat(opt.depth * 3)}
@@ -334,9 +394,9 @@ export const ImportModal: React.FC<ImportModalProps> = ({
                   fileInputRef.current?.click();
                 }
               }}
-              className={`rounded-xl border-2 border-dashed p-8 text-center transition-[border-color,background-color,transform] duration-200 ease-[var(--ease-calm)] cursor-pointer ${
+              className={`rounded-xl border-2 border-dashed p-8 text-center transition-colors cursor-pointer ${
                 isDragging
-                  ? 'border-brand-500 bg-brand-500/8 scale-[1.01]'
+                  ? 'border-brand-500 bg-brand-500/5'
                   : 'border-border-light dark:border-border-dark hover:border-text-muted-light dark:hover:border-text-muted-dark bg-canvas-light/50 dark:bg-canvas-dark/50'
               }`}
             >
@@ -347,13 +407,7 @@ export const ImportModal: React.FC<ImportModalProps> = ({
                 </div>
               ) : (
                 <div className="flex flex-col items-center gap-2.5">
-                  <div
-                    className={`w-10 h-10 rounded-xl flex items-center justify-center transition-transform duration-200 ease-[var(--ease-calm)] ${
-                      isDragging
-                        ? 'bg-brand-500/15 text-brand-500 dark:text-accent-soft -translate-y-1'
-                        : 'bg-surface-muted-light dark:bg-surface-muted-dark text-text-secondary-light dark:text-text-secondary-dark'
-                    }`}
-                  >
+                  <div className="w-10 h-10 rounded-xl bg-surface-muted-light dark:bg-surface-muted-dark flex items-center justify-center text-text-secondary-light dark:text-text-secondary-dark">
                     <Upload className="w-5 h-5" strokeWidth={1.5} />
                   </div>
                   <div className="space-y-1">
@@ -362,14 +416,14 @@ export const ImportModal: React.FC<ImportModalProps> = ({
                       <span className="font-mono">.zip</span> files here, or click to browse
                     </p>
                     <p className="text-xs text-text-muted-light dark:text-text-muted-dark">
-                      Folders inside a .zip archive are recreated automatically.
+                      Folders &amp; image assets inside a ZIP will be uploaded and linked automatically
                     </p>
                   </div>
                 </div>
               )}
             </div>
           ) : (
-            <div className="rounded-xl border border-border-light dark:border-border-dark bg-canvas-light dark:bg-canvas-dark overflow-hidden micro-slide-down">
+            <div className="rounded-xl border border-border-light dark:border-border-dark bg-canvas-light dark:bg-canvas-dark overflow-hidden">
               <div className="flex items-center justify-between gap-2 px-3.5 py-2.5 border-b border-border-light dark:border-border-dark bg-surface-muted-light/50 dark:bg-surface-muted-dark/40">
                 <div className="flex items-center gap-2 min-w-0 text-xs">
                   <FileArchive
@@ -385,7 +439,11 @@ export const ImportModal: React.FC<ImportModalProps> = ({
                     ({plan.folders.length}{' '}
                     {plan.folders.length === 1 ? 'folder' : 'folders'},{' '}
                     {plan.documents.length}{' '}
-                    {plan.documents.length === 1 ? 'note' : 'notes'})
+                    {plan.documents.length === 1 ? 'note' : 'notes'}
+                    {plan.assets.length > 0
+                      ? `, ${plan.assets.length} ${plan.assets.length === 1 ? 'image' : 'images'}`
+                      : ''}
+                    )
                   </span>
                 </div>
                 <button
@@ -414,11 +472,42 @@ export const ImportModal: React.FC<ImportModalProps> = ({
                 ))}
               </div>
 
+              {plan.assets.length > 0 && (
+                <div className="px-3.5 py-2 border-t border-border-light dark:border-border-dark bg-surface-muted-light/30 dark:bg-surface-muted-dark/30 flex items-center gap-2 text-xs text-text-secondary-light dark:text-text-secondary-dark">
+                  <ImageIcon
+                    className="w-3.5 h-3.5 shrink-0 text-brand-500 dark:text-accent-soft"
+                    strokeWidth={1.5}
+                  />
+                  <span>
+                    {plan.assets.length}{' '}
+                    {plan.assets.length === 1 ? 'image asset' : 'image assets'} will be uploaded to cloud storage and linked in your notes.
+                  </span>
+                </div>
+              )}
+
+              {plan.oversizedAssets.length > 0 && (
+                <div className="px-3.5 py-2 border-t border-border-light dark:border-border-dark bg-amber-50/70 dark:bg-amber-950/30 flex items-start gap-2 text-xs text-amber-800 dark:text-amber-300">
+                  <AlertTriangle className="w-3.5 h-3.5 shrink-0 mt-0.5" strokeWidth={1.5} />
+                  <span>
+                    {plan.oversizedAssets.length}{' '}
+                    {plan.oversizedAssets.length === 1 ? 'image exceeds' : 'images exceed'} the 1 MB limit and will be skipped:{' '}
+                    {plan.oversizedAssets
+                      .slice(0, 3)
+                      .map((a) => `${a.sourcePath} (${formatBytes(a.size)})`)
+                      .join(', ')}
+                    {plan.oversizedAssets.length > 3
+                      ? ` +${plan.oversizedAssets.length - 3} more`
+                      : ''}
+                    .
+                  </span>
+                </div>
+              )}
+
               {plan.skippedFiles.length > 0 && (
                 <div className="px-3.5 py-2 border-t border-border-light dark:border-border-dark bg-surface-muted-light/30 dark:bg-surface-muted-dark/30 flex items-center gap-2 text-xs text-text-muted-light dark:text-text-muted-dark">
                   <Info className="w-3.5 h-3.5 shrink-0" strokeWidth={1.5} />
                   <span>
-                    {plan.skippedFiles.length} non-Markdown{' '}
+                    {plan.skippedFiles.length} unsupported{' '}
                     {plan.skippedFiles.length === 1 ? 'file' : 'files'} will be skipped.
                   </span>
                 </div>
@@ -427,7 +516,7 @@ export const ImportModal: React.FC<ImportModalProps> = ({
           )}
 
           {error && (
-            <div className="flex items-start gap-2 rounded-xl border border-error/30 bg-red-50/70 dark:bg-red-950/30 px-3.5 py-2.5 text-xs text-error micro-shake">
+            <div className="flex items-start gap-2 rounded-xl border border-error/30 bg-red-50/70 dark:bg-red-950/30 px-3.5 py-2.5 text-xs text-error">
               <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" strokeWidth={1.5} />
               <span>{error}</span>
             </div>
@@ -453,7 +542,7 @@ export const ImportModal: React.FC<ImportModalProps> = ({
             {isImporting ? (
               <>
                 <Loader2 className="w-4 h-4 animate-spin" strokeWidth={1.5} />
-                <span>Importing...</span>
+                <span>{importProgress ?? 'Importing...'}</span>
               </>
             ) : (
               <>

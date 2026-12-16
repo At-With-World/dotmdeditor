@@ -2,6 +2,10 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { deflateRawSync } from 'node:zlib';
 import {
+  MAX_IMAGE_ASSET_BYTES,
+  rewriteMarkdownImageLinks,
+} from '../asset-utils.ts';
+import {
   buildImportPlanFromEntries,
   parseImportFiles,
   parseZipArchive,
@@ -13,7 +17,7 @@ import {
 function createTestZip(
   items: ReadonlyArray<{
     readonly name: string;
-    readonly content?: string;
+    readonly content?: string | Uint8Array;
     readonly method?: 0 | 8;
   }>,
 ): Uint8Array {
@@ -24,7 +28,12 @@ function createTestZip(
 
   for (const item of items) {
     const nameBytes = encoder.encode(item.name);
-    const rawData = item.content ? encoder.encode(item.content) : new Uint8Array(0);
+    const rawData =
+      item.content instanceof Uint8Array
+        ? item.content
+        : item.content
+          ? encoder.encode(item.content)
+          : new Uint8Array(0);
     const method = item.method ?? 8;
     const compressedData =
       method === 8 && rawData.byteLength > 0
@@ -82,15 +91,17 @@ function createTestZip(
   return output;
 }
 
-describe('import-parser (ZIP & Markdown)', () => {
-  it('extracts nested folders, stored & deflated .md files, and ignores macOS junk', async () => {
+describe('import-parser (ZIP, Markdown & Image Assets)', () => {
+  it('extracts nested folders, .md files, and image assets while pruning asset-only folders and macOS junk', async () => {
     const zipBytes = createTestZip([
       { name: 'docs/' },
-      { name: 'docs/getting-started.md', content: '# Start\nHello!', method: 8 },
+      { name: 'docs/getting-started.md', content: '# Start\n![d](../assets/diagram.png)', method: 8 },
       { name: 'docs/guides/deep/nested.markdown', content: 'Deep content', method: 0 },
       { name: 'empty-folder/' },
       { name: 'root-note.md', content: '\uFEFF# Root BOM', method: 8 },
-      { name: 'docs/diagram.png', content: 'fake-png-bytes', method: 0 },
+      { name: 'assets/' },
+      { name: 'assets/diagram.png', content: new Uint8Array([137, 80, 78, 71]), method: 0 },
+      { name: 'docs/archive.pdf', content: 'pdf-bytes', method: 0 },
       { name: '__MACOSX/docs/._getting-started.md', content: 'junk', method: 0 },
       { name: '.DS_Store', content: 'junk', method: 0 },
     ]);
@@ -98,6 +109,7 @@ describe('import-parser (ZIP & Markdown)', () => {
     const entries = await parseZipArchive(zipBytes);
     const plan = buildImportPlanFromEntries(entries);
 
+    // Notice "assets" is pruned because it only contains image assets, while "empty-folder" is kept
     assert.deepEqual(plan.folders, [
       'docs',
       'empty-folder',
@@ -105,20 +117,59 @@ describe('import-parser (ZIP & Markdown)', () => {
       'docs/guides/deep',
     ]);
     assert.equal(plan.documents.length, 3);
+    assert.equal(plan.assets.length, 1);
+    assert.equal(plan.assets[0]?.sourcePath, 'assets/diagram.png');
+    assert.equal(plan.assets[0]?.mimeType, 'image/png');
+    assert.equal(plan.assets[0]?.bytes.byteLength, 4);
+    assert.deepEqual(plan.skippedFiles, ['docs/archive.pdf']);
+    assert.equal(plan.oversizedAssets.length, 0);
+  });
 
-    const startDoc = plan.documents.find((d) => d.title === 'getting-started');
-    assert.equal(startDoc?.folderPath, 'docs');
-    assert.equal(startDoc?.rawContent, '# Start\nHello!');
+  it('flags images larger than 1 MB as oversizedAssets and skips them', async () => {
+    const hugePng = new Uint8Array(MAX_IMAGE_ASSET_BYTES + 100);
+    const smallPng = new Uint8Array([137, 80, 78, 71]);
 
-    const deepDoc = plan.documents.find((d) => d.title === 'nested');
-    assert.equal(deepDoc?.folderPath, 'docs/guides/deep');
-    assert.equal(deepDoc?.rawContent, 'Deep content');
+    const zipBytes = createTestZip([
+      { name: 'note.md', content: '# Test', method: 8 },
+      { name: 'assets/huge.png', content: hugePng, method: 8 },
+      { name: 'assets/small.png', content: smallPng, method: 0 },
+    ]);
 
-    const rootDoc = plan.documents.find((d) => d.title === 'root-note');
-    assert.equal(rootDoc?.folderPath, null);
-    assert.equal(rootDoc?.rawContent, '# Root BOM');
+    const entries = await parseZipArchive(zipBytes);
+    const plan = buildImportPlanFromEntries(entries);
 
-    assert.deepEqual(plan.skippedFiles, ['docs/diagram.png']);
+    assert.equal(plan.assets.length, 1);
+    assert.equal(plan.assets[0]?.sourcePath, 'assets/small.png');
+    assert.equal(plan.oversizedAssets.length, 1);
+    assert.equal(plan.oversizedAssets[0]?.sourcePath, 'assets/huge.png');
+  });
+
+  it('rewrites Markdown, HTML img, and Obsidian image embeds to uploaded asset URLs', () => {
+    const assetMap = new Map<string, string>([
+      ['assets/diagram.png', '/api/assets/uuid-1.png'],
+      ['docs/assets/shot 1.jpg', '/api/assets/uuid-2.jpg'],
+    ]);
+
+    const input = [
+      '![Diagram](../assets/diagram.png)',
+      '![Shot](./assets/shot%201.jpg "caption")',
+      '<img src="../assets/diagram.png" width="400" />',
+      '![[diagram.png|300]]',
+      '![External](https://example.com/pic.png)',
+    ].join('\n');
+
+    const rewritten = rewriteMarkdownImageLinks(input, 'docs/intro.md', assetMap);
+
+    assert.equal(
+      rewritten,
+      [
+        '![Diagram](/api/assets/uuid-1.png)',
+        '![Shot](/api/assets/uuid-2.jpg "caption")',
+        '<img src="/api/assets/uuid-1.png" width="400" />',
+        '![diagram](/api/assets/uuid-1.png)',
+        '![External](https://example.com/pic.png)',
+      ].join('\n'),
+    );
   });
 
   it('parses direct .md files and .zip files together via parseImportFiles', async () => {

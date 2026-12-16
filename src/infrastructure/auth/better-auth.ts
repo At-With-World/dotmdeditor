@@ -6,6 +6,7 @@ import * as schema from '../db/schema';
 
 export interface WorkerEnv {
   readonly DB: D1Database;
+  readonly ASSETS_BUCKET?: R2Bucket;
   readonly BETTER_AUTH_SECRET?: string;
   readonly BETTER_AUTH_URL?: string;
 }
@@ -16,6 +17,16 @@ export function getWorkerEnv(): WorkerEnv {
     throw new Error('Critical: Cloudflare D1 Database binding "DB" is not available.');
   }
   return workerEnv;
+}
+
+export function getAssetsBucket(): R2Bucket {
+  const workerEnv = getWorkerEnv();
+  if (!workerEnv.ASSETS_BUCKET) {
+    throw new Error(
+      'Cloudflare R2 bucket binding "ASSETS_BUCKET" is not configured.',
+    );
+  }
+  return workerEnv.ASSETS_BUCKET;
 }
 
 const PRODUCTION_ORIGINS = [

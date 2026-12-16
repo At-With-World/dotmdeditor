@@ -25,7 +25,6 @@ import {
   renameFolderFn,
 } from '../server/folder.functions';
 import { getSharedDocumentIdsFn } from '../server/share.functions';
-import type { ImportWorkspaceResult } from '../application/imports/import.use-cases';
 import type { MarkdownDocument } from '../domain/entities/document';
 import type { Folder } from '../domain/entities/folder';
 import { createStarterMarkdown } from '../domain/services/markdown';
@@ -33,7 +32,7 @@ import { signOut } from '../lib/auth-client';
 import { useTheme } from '../lib/use-theme';
 import { HeaderNav } from '../components/HeaderNav';
 import { DocSidebar } from '../components/DocSidebar';
-import { ImportModal } from '../components/ImportModal';
+import { ImportModal, type ImportCompleteSummary } from '../components/ImportModal';
 import { ShareModal } from '../components/ShareModal';
 import { ToastContainer, type ToastMessage } from '../components/Toast';
 import {
@@ -430,7 +429,7 @@ function EditorLayout() {
   }, []);
 
   const handleImportSuccess = useCallback(
-    (result: ImportWorkspaceResult) => {
+    (result: ImportCompleteSummary) => {
       if (result.createdFolders.length > 0) {
         setFolders((prev) =>
           [...prev, ...result.createdFolders].sort((a, b) =>
@@ -453,7 +452,12 @@ function EditorLayout() {
           `${result.createdFolders.length} ${result.createdFolders.length === 1 ? 'folder' : 'folders'}`,
         );
       }
-      pushToast('success', `Imported ${parts.join(' and ')}`);
+      if (result.uploadedAssetCount > 0) {
+        parts.push(
+          `${result.uploadedAssetCount} ${result.uploadedAssetCount === 1 ? 'image' : 'images'}`,
+        );
+      }
+      pushToast('success', `Imported ${parts.join(', ')}`);
 
       const singleDoc = result.createdDocuments[0];
       if (
