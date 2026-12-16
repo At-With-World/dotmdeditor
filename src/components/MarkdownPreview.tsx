@@ -18,6 +18,7 @@ import {
   type CodeTokenType,
 } from '../domain/services/code-highlight';
 import { parseFrontmatter, slugifyHeading } from '../domain/services/markdown';
+import { rehypeHeadingSections } from '../domain/services/rehype-heading-sections';
 import { remarkUnderline } from '../domain/services/remark-underline';
 import { useClipboardCopy } from '../lib/use-clipboard';
 import { MermaidDiagram } from './MermaidDiagram';
@@ -41,14 +42,22 @@ const TOKEN_CLASSES: Record<CodeTokenType, string> = {
 interface CodeBlockProps {
   readonly code: string;
   readonly language?: string;
+  readonly sectionLevel?: string;
 }
 
-const FencedCodeBlock: React.FC<CodeBlockProps> = ({ code, language }) => {
+const FencedCodeBlock: React.FC<CodeBlockProps> = ({
+  code,
+  language,
+  sectionLevel,
+}) => {
   const { copied, copy } = useClipboardCopy(1800);
   const tokens = useMemo(() => tokenizeCode(code, language), [code, language]);
 
   return (
-    <div className="pdf-code-block pdf-avoid-break group/code relative my-5 rounded-xl bg-canvas-dark text-text-primary-dark overflow-hidden border border-border-dark/60">
+    <div
+      data-section-level={sectionLevel}
+      className="pdf-code-block pdf-avoid-break group/code relative my-5 rounded-xl bg-canvas-dark text-text-primary-dark overflow-hidden border border-border-dark/60"
+    >
       <div className="pdf-code-header flex items-center justify-between px-3.5 py-2 border-b border-border-dark/70 bg-surface-dark/70 text-[11px] text-text-muted-dark select-none">
         <span className="font-mono lowercase tracking-wide">
           {language ?? 'code'}
@@ -319,7 +328,7 @@ export const MarkdownPreview: React.FC<MarkdownPreviewProps> = ({
         >
           <ReactMarkdown
             remarkPlugins={[remarkGfm, remarkMath, remarkUnderline]}
-            rehypePlugins={[rehypeKatex]}
+            rehypePlugins={[rehypeKatex, rehypeHeadingSections]}
             components={{
               h1({ children, ...props }) {
                 const id = slugifyHeading(extractPlainText(children));
@@ -408,12 +417,16 @@ export const MarkdownPreview: React.FC<MarkdownPreviewProps> = ({
                 );
               },
               blockquote({ children, ...props }) {
+                const sectionLevel = (props as Record<string, unknown>)[
+                  'data-section-level'
+                ] as string | undefined;
                 const callout = parseGitHubCallout(children);
                 if (callout) {
                   const style = CALLOUT_STYLES[callout.kind];
                   const Icon = style.icon;
                   return (
                     <div
+                      data-section-level={sectionLevel}
                       className={`pdf-avoid-break not-prose my-5 rounded-xl border-l-4 border px-4 py-3 text-sm ${style.container}`}
                     >
                       <div
@@ -432,15 +445,23 @@ export const MarkdownPreview: React.FC<MarkdownPreviewProps> = ({
                 return <blockquote {...props}>{children}</blockquote>;
               },
               table({ children, ...props }) {
+                const {
+                  'data-section-level': sectionLevel,
+                  ...tableProps
+                } = props as Record<string, unknown> &
+                  React.TableHTMLAttributes<HTMLTableElement>;
                 return (
                   <div
-                    className={`my-6 w-full overflow-x-auto rounded-xl border ${
+                    data-section-level={
+                      typeof sectionLevel === 'string' ? sectionLevel : undefined
+                    }
+                    className={`my-6 overflow-x-auto rounded-xl border ${
                       forceLight
                         ? 'border-border-light'
                         : 'border-border-light dark:border-border-dark'
                     }`}
                   >
-                    <table className="!my-0 w-full border-collapse text-sm" {...props}>
+                    <table className="!my-0 w-full border-collapse text-sm" {...tableProps}>
                       {children}
                     </table>
                   </div>
@@ -504,18 +525,28 @@ export const MarkdownPreview: React.FC<MarkdownPreviewProps> = ({
                 }
                 return <input type={type} checked={checked} {...props} />;
               },
-              pre({ children }) {
+              pre({ children, ...props }) {
+                const sectionLevel = (props as Record<string, unknown>)[
+                  'data-section-level'
+                ] as string | undefined;
                 const extracted = extractFencedCodeFromPre(children);
                 if (!extracted) {
-                  return <pre>{children}</pre>;
+                  return <pre {...props}>{children}</pre>;
                 }
                 if (extracted.language === 'mermaid') {
-                  return <MermaidDiagram chart={extracted.code} theme={effectiveTheme} />;
+                  return (
+                    <MermaidDiagram
+                      chart={extracted.code}
+                      theme={effectiveTheme}
+                      sectionLevel={sectionLevel}
+                    />
+                  );
                 }
                 return (
                   <FencedCodeBlock
                     code={extracted.code}
                     language={extracted.language}
+                    sectionLevel={sectionLevel}
                   />
                 );
               },

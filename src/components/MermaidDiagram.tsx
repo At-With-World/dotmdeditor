@@ -9,9 +9,14 @@ import {
 interface MermaidDiagramProps {
   readonly chart: string;
   readonly theme: ThemeMode;
+  readonly sectionLevel?: string;
 }
 
-export const MermaidDiagram: React.FC<MermaidDiagramProps> = ({ chart, theme }) => {
+export const MermaidDiagram: React.FC<MermaidDiagramProps> = ({
+  chart,
+  theme,
+  sectionLevel,
+}) => {
   const uniqueId = useId().replace(/:/g, '');
   const [state, dispatch] = useReducer(mermaidRenderReducer, INITIAL_MERMAID_RENDER_STATE);
 
@@ -76,6 +81,7 @@ export const MermaidDiagram: React.FC<MermaidDiagramProps> = ({ chart, theme }) 
     return (
       <div
         data-mermaid-status="error"
+        data-section-level={sectionLevel}
         className="pdf-avoid-break my-6 rounded-xl border border-error/30 bg-canvas-light dark:bg-canvas-dark p-4 text-xs text-text-secondary-light dark:text-text-secondary-dark"
       >
         <div className="flex items-center gap-2 font-medium text-error mb-1.5">
@@ -93,6 +99,7 @@ export const MermaidDiagram: React.FC<MermaidDiagramProps> = ({ chart, theme }) 
     return (
       <div
         data-mermaid-status="rendering"
+        data-section-level={sectionLevel}
         className="pdf-avoid-break my-6 h-28 rounded-xl border border-border-light dark:border-border-dark bg-canvas-light dark:bg-canvas-dark flex items-center justify-center text-xs text-text-muted-light dark:text-text-muted-dark"
       >
         Drawing diagram...
@@ -103,6 +110,7 @@ export const MermaidDiagram: React.FC<MermaidDiagramProps> = ({ chart, theme }) 
   return (
     <div
       data-mermaid-status="rendered"
+      data-section-level={sectionLevel}
       className="pdf-avoid-break my-6 rounded-xl border border-border-light dark:border-border-dark bg-canvas-light dark:bg-canvas-dark p-5 overflow-x-auto flex justify-center"
       dangerouslySetInnerHTML={{ __html: state.svg }}
     />

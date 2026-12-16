@@ -7,6 +7,10 @@ import {
   slugifyHeading,
 } from '../markdown.ts';
 import { remarkUnderline, type MdastNode } from '../remark-underline.ts';
+import {
+  rehypeHeadingSections,
+  type HastNode,
+} from '../rehype-heading-sections.ts';
 
 describe('markdown & code-highlight domain services', () => {
   it('tokenizes JavaScript code while preserving exact source text', () => {
@@ -95,5 +99,43 @@ describe('markdown & code-highlight domain services', () => {
     // Unrelated HTML tags remain untouched as raw html nodes (escaped by react-markdown)
     assert.equal(pChildren[2]?.type, 'html');
     assert.equal(pChildren[2]?.value, '<script>');
+  });
+
+  it('annotates top-level blocks with active heading section levels and skips footnotes', () => {
+    const tree: HastNode = {
+      type: 'root',
+      children: [
+        { type: 'element', tagName: 'p', properties: {} },
+        { type: 'element', tagName: 'h2', properties: {} },
+        { type: 'element', tagName: 'p', properties: {} },
+        { type: 'element', tagName: 'h4', properties: {} },
+        { type: 'element', tagName: 'pre', properties: {} },
+        { type: 'element', tagName: 'h1', properties: {} },
+        { type: 'element', tagName: 'ul', properties: {} },
+        {
+          type: 'element',
+          tagName: 'section',
+          properties: { dataFootnotes: true, className: ['footnotes'] },
+        },
+      ],
+    };
+
+    rehypeHeadingSections()(tree);
+    const children = tree.children ?? [];
+
+    // Paragraph before any heading has no section level
+    assert.equal(children[0]?.properties?.['data-section-level'], undefined);
+    // H2 heading gets data-heading-level="2", following <p> gets data-section-level="2"
+    assert.equal(children[1]?.properties?.['data-heading-level'], '2');
+    assert.equal(children[1]?.properties?.['data-section-level'], undefined);
+    assert.equal(children[2]?.properties?.['data-section-level'], '2');
+    // H4 heading + <pre> block
+    assert.equal(children[3]?.properties?.['data-heading-level'], '4');
+    assert.equal(children[4]?.properties?.['data-section-level'], '4');
+    // Stepping back up to H1 resets active section level to "1"
+    assert.equal(children[5]?.properties?.['data-heading-level'], '1');
+    assert.equal(children[6]?.properties?.['data-section-level'], '1');
+    // Document footnotes stay unindented
+    assert.equal(children[7]?.properties?.['data-section-level'], undefined);
   });
 });
