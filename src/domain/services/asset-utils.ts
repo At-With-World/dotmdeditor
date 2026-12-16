@@ -1,5 +1,5 @@
 export const MAX_IMAGE_ASSET_BYTES = 1 * 1024 * 1024; // 1 MB
-export const MAX_IMPORT_ASSETS = 100;
+export const MAX_IMPORT_ASSETS = 500;
 
 const IMAGE_EXTENSION_TO_MIME: Readonly<Record<string, string>> = {
   png: 'image/png',

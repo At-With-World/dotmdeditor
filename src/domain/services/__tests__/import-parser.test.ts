@@ -7,6 +7,7 @@ import {
 } from '../asset-utils.ts';
 import {
   buildImportPlanFromEntries,
+  MAX_ZIP_FILE_BYTES,
   parseImportFiles,
   parseZipArchive,
 } from '../import-parser.ts';
@@ -120,7 +121,9 @@ describe('import-parser (ZIP, Markdown & Image Assets)', () => {
     assert.equal(plan.assets.length, 1);
     assert.equal(plan.assets[0]?.sourcePath, 'assets/diagram.png');
     assert.equal(plan.assets[0]?.mimeType, 'image/png');
-    assert.equal(plan.assets[0]?.bytes.byteLength, 4);
+    assert.equal(plan.assets[0]?.size, 4);
+    const assetBytes = await plan.assets[0]?.readBytes();
+    assert.deepEqual(assetBytes, new Uint8Array([137, 80, 78, 71]));
     assert.deepEqual(plan.skippedFiles, ['docs/archive.pdf']);
     assert.equal(plan.oversizedAssets.length, 0);
   });
@@ -196,6 +199,23 @@ describe('import-parser (ZIP, Markdown & Image Assets)', () => {
     assert.equal(plan.documents[0]?.folderPath, null);
     assert.equal(plan.documents[1]?.title, 'readme');
     assert.equal(plan.documents[1]?.folderPath, 'project');
+  });
+
+  it('rejects ZIP files larger than 100 MB before reading', async () => {
+    await assert.rejects(
+      () =>
+        parseImportFiles([
+          {
+            name: 'huge.zip',
+            size: MAX_ZIP_FILE_BYTES + 1,
+            text: async () => '',
+            arrayBuffer: async () => {
+              throw new Error('Should not read arrayBuffer for oversized zip');
+            },
+          },
+        ]),
+      /100 MB ZIP size limit/,
+    );
   });
 
   it('rejects invalid or corrupted ZIP buffers', async () => {

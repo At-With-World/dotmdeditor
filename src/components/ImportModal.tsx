@@ -12,6 +12,7 @@ import {
   X,
 } from 'lucide-react';
 import type { ImportWorkspaceResult } from '../application/imports/import.use-cases';
+import type { MarkdownDocument } from '../domain/entities/document';
 import type { Folder } from '../domain/entities/folder';
 import {
   formatBytes,
@@ -214,8 +215,9 @@ export const ImportModal: React.FC<ImportModalProps> = ({
             if (!asset) continue;
 
             setImportProgress(`Uploading images (${uploaded + 1}/${totalAssets})...`);
-            const bufferCopy = new Uint8Array(asset.bytes.byteLength);
-            bufferCopy.set(asset.bytes);
+            const rawBytes = await asset.readBytes();
+            const bufferCopy = new Uint8Array(rawBytes.byteLength);
+            bufferCopy.set(rawBytes);
             const blob = new Blob([bufferCopy], { type: asset.mimeType });
             const res = await uploadImageAsset(blob, asset.filename);
             assetUrlByPath.set(asset.sourcePath, res.url);
@@ -231,8 +233,6 @@ export const ImportModal: React.FC<ImportModalProps> = ({
         );
       }
 
-      setImportProgress('Creating folders & notes...');
-
       const rewrittenDocuments = plan.documents.map((doc) => ({
         folderPath: doc.folderPath,
         title: doc.title,
@@ -243,16 +243,50 @@ export const ImportModal: React.FC<ImportModalProps> = ({
         ),
       }));
 
-      const result = await importWorkspaceFn({
-        data: {
-          targetFolderId,
-          folders: [...plan.folders],
-          documents: rewrittenDocuments,
-        },
-      });
+      const BATCH_SIZE = 40;
+      const allCreatedFolders: Folder[] = [];
+      const allCreatedDocuments: MarkdownDocument[] = [];
+      let totalReusedFolders = 0;
+
+      if (rewrittenDocuments.length === 0) {
+        setImportProgress('Creating folders...');
+        const res = await importWorkspaceFn({
+          data: {
+            targetFolderId,
+            folders: [...plan.folders],
+            documents: [],
+          },
+        });
+        allCreatedFolders.push(...res.createdFolders);
+        totalReusedFolders += res.reusedFolderCount;
+      } else {
+        for (let i = 0; i < rewrittenDocuments.length; i += BATCH_SIZE) {
+          const batchDocs = rewrittenDocuments.slice(i, i + BATCH_SIZE);
+          const isFirstBatch = i === 0;
+          const processedCount = Math.min(i + batchDocs.length, rewrittenDocuments.length);
+          setImportProgress(
+            rewrittenDocuments.length > BATCH_SIZE
+              ? `Importing notes (${processedCount}/${rewrittenDocuments.length})...`
+              : 'Creating folders & notes...',
+          );
+
+          const res = await importWorkspaceFn({
+            data: {
+              targetFolderId,
+              folders: isFirstBatch ? [...plan.folders] : [],
+              documents: batchDocs,
+            },
+          });
+          allCreatedFolders.push(...res.createdFolders);
+          allCreatedDocuments.push(...res.createdDocuments);
+          totalReusedFolders += res.reusedFolderCount;
+        }
+      }
 
       onImportSuccess({
-        ...result,
+        createdFolders: allCreatedFolders,
+        createdDocuments: allCreatedDocuments,
+        reusedFolderCount: totalReusedFolders,
         uploadedAssetCount: assetUrlByPath.size,
       });
       onClose();
@@ -320,7 +354,7 @@ export const ImportModal: React.FC<ImportModalProps> = ({
             </h2>
             <p className="text-xs text-text-muted-light dark:text-text-muted-dark mt-0.5">
               Import <span className="font-mono">.md</span> files directly or a{' '}
-              <span className="font-mono">.zip</span> archive with folders &amp; image assets (max 1 MB/image).
+              <span className="font-mono">.zip</span> archive (max 100 MB ZIP, 1 MB/image).
             </p>
           </div>
           <button

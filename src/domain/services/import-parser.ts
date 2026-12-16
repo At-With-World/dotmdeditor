@@ -1,17 +1,20 @@
 import { DEFAULT_DOCUMENT_TITLE } from '../entities/document.ts';
 import { DEFAULT_FOLDER_NAME } from '../entities/folder.ts';
 import {
+  formatBytes,
   getImageMimeType,
   isImageFilename,
   MAX_IMAGE_ASSET_BYTES,
   MAX_IMPORT_ASSETS,
 } from './asset-utils.ts';
 
+export const MAX_ZIP_FILE_BYTES = 100 * 1024 * 1024; // 100 MB
 export const MAX_IMPORT_FOLDERS = 200;
 export const MAX_IMPORT_FOLDER_DEPTH = 20;
-export const MAX_IMPORT_DOCUMENTS = 200;
+export const MAX_IMPORT_DOCUMENTS = 200; // per server request batch
+export const MAX_TOTAL_IMPORT_DOCUMENTS = 1000; // total per import session
 export const MAX_SINGLE_FILE_BYTES = 5 * 1024 * 1024;
-export const MAX_TOTAL_UNCOMPRESSED_BYTES = 25 * 1024 * 1024;
+export const MAX_TOTAL_UNCOMPRESSED_BYTES = 100 * 1024 * 1024; // 100 MB
 
 export interface ImportDocumentItem {
   readonly folderPath: string | null;
@@ -24,7 +27,8 @@ export interface ImportAssetItem {
   readonly sourcePath: string;
   readonly filename: string;
   readonly mimeType: string;
-  readonly bytes: Uint8Array;
+  readonly size: number;
+  readBytes(): Promise<Uint8Array>;
 }
 
 export interface OversizedAssetItem {
@@ -45,14 +49,23 @@ export interface RawArchiveEntry {
   readonly isDirectory: boolean;
   readonly content?: string;
   readonly binaryContent?: Uint8Array;
+  readonly readBinary?: () => Promise<Uint8Array>;
+  readonly binarySize?: number;
   readonly mimeType?: string;
   readonly oversizedBytes?: number;
 }
 
 export interface ImportFileLike {
   readonly name: string;
+  readonly size?: number;
   text(): Promise<string>;
   arrayBuffer(): Promise<ArrayBuffer>;
+  slice?(start?: number, end?: number): Blob;
+}
+
+export interface ZipByteSource {
+  readonly size: number;
+  readSlice(start: number, end: number): Promise<Uint8Array>;
 }
 
 const MARKDOWN_EXT_REGEX = /\.(md|markdown)$/i;
@@ -174,20 +187,36 @@ export function buildImportPlanFromEntries(
         continue;
       }
 
-      if (entry.binaryContent && entry.binaryContent.byteLength > 0) {
-        if (entry.binaryContent.byteLength > MAX_IMAGE_ASSET_BYTES) {
-          oversizedAssets.push({
-            sourcePath: normalized,
-            size: entry.binaryContent.byteLength,
-          });
-          continue;
-        }
+      const declaredSize = entry.binarySize ?? entry.binaryContent?.byteLength ?? 0;
+      if (declaredSize > MAX_IMAGE_ASSET_BYTES) {
+        oversizedAssets.push({
+          sourcePath: normalized,
+          size: declaredSize,
+        });
+        continue;
+      }
+
+      if (entry.readBinary && declaredSize > 0) {
         const mimeType = entry.mimeType ?? getImageMimeType(filename) ?? 'image/png';
         assets.push({
           sourcePath: normalized,
           filename,
           mimeType,
-          bytes: entry.binaryContent,
+          size: declaredSize,
+          readBytes: entry.readBinary,
+        });
+        continue;
+      }
+
+      if (entry.binaryContent && entry.binaryContent.byteLength > 0) {
+        const bytes = entry.binaryContent;
+        const mimeType = entry.mimeType ?? getImageMimeType(filename) ?? 'image/png';
+        assets.push({
+          sourcePath: normalized,
+          filename,
+          mimeType,
+          size: bytes.byteLength,
+          readBytes: async () => bytes,
         });
         continue;
       }
@@ -217,9 +246,9 @@ export function buildImportPlanFromEntries(
       `Import exceeds the maximum of ${MAX_IMPORT_FOLDERS} folders (found ${sortedFolders.length}).`,
     );
   }
-  if (documents.length > MAX_IMPORT_DOCUMENTS) {
+  if (documents.length > MAX_TOTAL_IMPORT_DOCUMENTS) {
     throw new Error(
-      `Import exceeds the maximum of ${MAX_IMPORT_DOCUMENTS} notes (found ${documents.length}).`,
+      `Import exceeds the maximum of ${MAX_TOTAL_IMPORT_DOCUMENTS} notes (found ${documents.length}).`,
     );
   }
   if (assets.length > MAX_IMPORT_ASSETS) {
@@ -294,53 +323,170 @@ function findEocdOffset(bytes: Uint8Array, view: DataView): number {
   return -1;
 }
 
-export async function parseZipArchive(
-  input: ArrayBuffer | Uint8Array,
-): Promise<RawArchiveEntry[]> {
+function createBufferZipSource(input: ArrayBuffer | Uint8Array): ZipByteSource {
   const bytes = input instanceof Uint8Array ? input : new Uint8Array(input);
-  if (bytes.byteLength < 22) {
+  return {
+    size: bytes.byteLength,
+    async readSlice(start: number, end: number): Promise<Uint8Array> {
+      return bytes.subarray(start, end);
+    },
+  };
+}
+
+function createFileZipSource(file: ImportFileLike): ZipByteSource {
+  if (typeof file.slice === 'function' && typeof file.size === 'number') {
+    const sliceFn = file.slice.bind(file);
+    return {
+      size: file.size,
+      async readSlice(start: number, end: number): Promise<Uint8Array> {
+        const buf = await sliceFn(start, end).arrayBuffer();
+        return new Uint8Array(buf);
+      },
+    };
+  }
+
+  let cachedBytes: Uint8Array | null = null;
+  return {
+    size: file.size ?? 0,
+    async readSlice(start: number, end: number): Promise<Uint8Array> {
+      if (!cachedBytes) {
+        cachedBytes = new Uint8Array(await file.arrayBuffer());
+      }
+      return cachedBytes.subarray(start, end);
+    },
+  };
+}
+
+async function extractEntryBytes(
+  source: ZipByteSource,
+  localHeaderOffset: number,
+  compressedSize: number,
+  compressionMethod: number,
+  filename: string,
+  maxBytes: number,
+): Promise<Uint8Array> {
+  if (localHeaderOffset + 30 > source.size) {
+    throw new Error('Invalid or corrupted ZIP file (bad local header offset).');
+  }
+
+  const localHeaderBytes = await source.readSlice(
+    localHeaderOffset,
+    localHeaderOffset + 30,
+  );
+  const localView = new DataView(
+    localHeaderBytes.buffer,
+    localHeaderBytes.byteOffset,
+    localHeaderBytes.byteLength,
+  );
+
+  if (localView.getUint32(0, true) !== LOCAL_FILE_SIGNATURE) {
+    throw new Error('Invalid or corrupted ZIP file (bad local file header).');
+  }
+
+  const localNameLength = localView.getUint16(26, true);
+  const localExtraLength = localView.getUint16(28, true);
+  const dataStart = localHeaderOffset + 30 + localNameLength + localExtraLength;
+  const dataEnd = dataStart + compressedSize;
+
+  if (dataEnd > source.size) {
+    throw new Error('Invalid or corrupted ZIP file (truncated file data).');
+  }
+
+  const compressedSlice = await source.readSlice(dataStart, dataEnd);
+
+  if (compressionMethod === 0) {
+    if (compressedSlice.byteLength > maxBytes) {
+      throw new Error('SIZE_LIMIT_EXCEEDED');
+    }
+    const copy = new Uint8Array(compressedSlice.byteLength);
+    copy.set(compressedSlice);
+    return copy;
+  }
+
+  if (compressionMethod === 8) {
+    return await inflateRaw(compressedSlice, maxBytes);
+  }
+
+  throw new Error(
+    `Unsupported ZIP compression method (${compressionMethod}) for "${filename}".`,
+  );
+}
+
+export async function parseZipSource(
+  source: ZipByteSource,
+): Promise<RawArchiveEntry[]> {
+  if (source.size > MAX_ZIP_FILE_BYTES) {
+    throw new Error(
+      `ZIP file (${formatBytes(source.size)}) exceeds the ${formatBytes(MAX_ZIP_FILE_BYTES)} limit.`,
+    );
+  }
+  if (source.size < 22) {
     throw new Error('Invalid or corrupted ZIP file.');
   }
 
-  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
-  const eocdOffset = findEocdOffset(bytes, view);
-  if (eocdOffset < 0) {
+  // Read only the tail (max 65557 bytes) to locate EOCD without loading the whole ZIP
+  const tailStart = Math.max(0, source.size - 22 - 65535);
+  const tailBytes = await source.readSlice(tailStart, source.size);
+  const tailView = new DataView(
+    tailBytes.buffer,
+    tailBytes.byteOffset,
+    tailBytes.byteLength,
+  );
+
+  const eocdOffsetInTail = findEocdOffset(tailBytes, tailView);
+  if (eocdOffsetInTail < 0) {
     throw new Error('Invalid or corrupted ZIP file (missing central directory).');
   }
 
-  const totalEntries = view.getUint16(eocdOffset + 10, true);
-  const centralDirOffset = view.getUint32(eocdOffset + 16, true);
-  if (centralDirOffset >= bytes.byteLength) {
+  const totalEntries = tailView.getUint16(eocdOffsetInTail + 10, true);
+  const centralDirSize = tailView.getUint32(eocdOffsetInTail + 12, true);
+  const centralDirOffset = tailView.getUint32(eocdOffsetInTail + 16, true);
+
+  if (
+    centralDirOffset >= source.size ||
+    centralDirOffset + centralDirSize > source.size
+  ) {
     throw new Error('Invalid or corrupted ZIP file.');
   }
 
+  // Read only the Central Directory bytes
+  const cdBytes = await source.readSlice(
+    centralDirOffset,
+    centralDirOffset + centralDirSize,
+  );
+  const cdView = new DataView(
+    cdBytes.buffer,
+    cdBytes.byteOffset,
+    cdBytes.byteLength,
+  );
+
   const utf8Decoder = new TextDecoder('utf-8', { fatal: false });
   const entries: RawArchiveEntry[] = [];
-  let pos = centralDirOffset;
+  let pos = 0;
   let totalUncompressedBytes = 0;
 
   for (let i = 0; i < totalEntries; i++) {
-    if (pos + 46 > bytes.byteLength) {
+    if (pos + 46 > cdBytes.byteLength) {
       throw new Error('Invalid or corrupted ZIP file (truncated central directory).');
     }
-    if (view.getUint32(pos, true) !== CENTRAL_DIR_SIGNATURE) {
+    if (cdView.getUint32(pos, true) !== CENTRAL_DIR_SIGNATURE) {
       throw new Error('Invalid or corrupted ZIP file (bad central directory header).');
     }
 
-    const compressionMethod = view.getUint16(pos + 10, true);
-    const compressedSize = view.getUint32(pos + 20, true);
-    const uncompressedSize = view.getUint32(pos + 24, true);
-    const nameLength = view.getUint16(pos + 28, true);
-    const extraLength = view.getUint16(pos + 30, true);
-    const commentLength = view.getUint16(pos + 32, true);
-    const localHeaderOffset = view.getUint32(pos + 42, true);
+    const compressionMethod = cdView.getUint16(pos + 10, true);
+    const compressedSize = cdView.getUint32(pos + 20, true);
+    const uncompressedSize = cdView.getUint32(pos + 24, true);
+    const nameLength = cdView.getUint16(pos + 28, true);
+    const extraLength = cdView.getUint16(pos + 30, true);
+    const commentLength = cdView.getUint16(pos + 32, true);
+    const localHeaderOffset = cdView.getUint32(pos + 42, true);
 
-    if (pos + 46 + nameLength > bytes.byteLength) {
+    if (pos + 46 + nameLength > cdBytes.byteLength) {
       throw new Error('Invalid or corrupted ZIP file.');
     }
 
     const rawName = utf8Decoder.decode(
-      bytes.subarray(pos + 46, pos + 46 + nameLength),
+      cdBytes.subarray(pos + 46, pos + 46 + nameLength),
     );
     pos += 46 + nameLength + extraLength + commentLength;
 
@@ -360,7 +506,6 @@ export async function parseZipArchive(
     const imageMime = !isMd ? getImageMimeType(filename) : null;
 
     if (!isMd && !imageMime) {
-      // Skip decompressing unsupported files, but record them so UI can report skipped count
       entries.push({ path: normalized, isDirectory: false });
       continue;
     }
@@ -381,84 +526,67 @@ export async function parseZipArchive(
 
     totalUncompressedBytes += uncompressedSize;
     if (totalUncompressedBytes > MAX_TOTAL_UNCOMPRESSED_BYTES) {
-      throw new Error('Total uncompressed archive content exceeds the 25 MB limit.');
+      throw new Error('Total uncompressed archive content exceeds the 100 MB limit.');
     }
 
-    if (localHeaderOffset + 30 > bytes.byteLength) {
-      throw new Error('Invalid or corrupted ZIP file (bad local header offset).');
-    }
-    if (view.getUint32(localHeaderOffset, true) !== LOCAL_FILE_SIGNATURE) {
-      throw new Error('Invalid or corrupted ZIP file (bad local file header).');
-    }
-
-    const localNameLength = view.getUint16(localHeaderOffset + 26, true);
-    const localExtraLength = view.getUint16(localHeaderOffset + 28, true);
-    const dataStart = localHeaderOffset + 30 + localNameLength + localExtraLength;
-    const dataEnd = dataStart + compressedSize;
-
-    if (dataEnd > bytes.byteLength) {
-      throw new Error('Invalid or corrupted ZIP file (truncated file data).');
-    }
-
-    const compressedSlice = bytes.subarray(dataStart, dataEnd);
-    const maxFileBytes = imageMime ? MAX_IMAGE_ASSET_BYTES : MAX_SINGLE_FILE_BYTES;
-    let uncompressedBytes: Uint8Array;
-
-    if (compressionMethod === 0) {
-      uncompressedBytes = compressedSlice;
-    } else if (compressionMethod === 8) {
+    if (isMd) {
+      let uncompressedBytes: Uint8Array;
       try {
-        uncompressedBytes = await inflateRaw(compressedSlice, maxFileBytes);
+        uncompressedBytes = await extractEntryBytes(
+          source,
+          localHeaderOffset,
+          compressedSize,
+          compressionMethod,
+          filename,
+          MAX_SINGLE_FILE_BYTES,
+        );
       } catch (err: unknown) {
         if (err instanceof Error && err.message === 'SIZE_LIMIT_EXCEEDED') {
-          if (imageMime) {
-            entries.push({
-              path: normalized,
-              isDirectory: false,
-              mimeType: imageMime,
-              oversizedBytes: MAX_IMAGE_ASSET_BYTES + 1,
-            });
-            continue;
-          }
           throw new Error(`"${filename}" exceeds the 5 MB file size limit.`);
         }
         throw err;
       }
-    } else {
-      throw new Error(
-        `Unsupported ZIP compression method (${compressionMethod}) for "${filename}".`,
-      );
-    }
 
-    if (isMd) {
-      const content = stripUtf8Bom(utf8Decoder.decode(uncompressedBytes));
       entries.push({
         path: normalized,
         isDirectory: false,
-        content,
+        content: stripUtf8Bom(utf8Decoder.decode(uncompressedBytes)),
       });
     } else if (imageMime) {
-      if (uncompressedBytes.byteLength > MAX_IMAGE_ASSET_BYTES) {
-        entries.push({
-          path: normalized,
-          isDirectory: false,
-          mimeType: imageMime,
-          oversizedBytes: uncompressedBytes.byteLength,
-        });
-      } else {
-        const copy = new Uint8Array(uncompressedBytes.byteLength);
-        copy.set(uncompressedBytes);
-        entries.push({
-          path: normalized,
-          isDirectory: false,
-          binaryContent: copy,
-          mimeType: imageMime,
-        });
-      }
+      // Lazy reader: only slice & decompress image bytes when uploading to R2
+      entries.push({
+        path: normalized,
+        isDirectory: false,
+        mimeType: imageMime,
+        binarySize: uncompressedSize,
+        readBinary: async () => {
+          try {
+            return await extractEntryBytes(
+              source,
+              localHeaderOffset,
+              compressedSize,
+              compressionMethod,
+              filename,
+              MAX_IMAGE_ASSET_BYTES,
+            );
+          } catch (err: unknown) {
+            if (err instanceof Error && err.message === 'SIZE_LIMIT_EXCEEDED') {
+              throw new Error(`"${filename}" exceeds the 1 MB image size limit.`);
+            }
+            throw err;
+          }
+        },
+      });
     }
   }
 
   return entries;
+}
+
+export async function parseZipArchive(
+  input: ArrayBuffer | Uint8Array,
+): Promise<RawArchiveEntry[]> {
+  return await parseZipSource(createBufferZipSource(input));
 }
 
 export async function parseImportFiles(
@@ -468,9 +596,20 @@ export async function parseImportFiles(
 
   for (const file of files) {
     if (isZipFilename(file.name)) {
-      const buffer = await file.arrayBuffer();
-      const zipEntries = await parseZipArchive(buffer);
-      allEntries.push(...zipEntries);
+      if (typeof file.size === 'number' && file.size > MAX_ZIP_FILE_BYTES) {
+        throw new Error(
+          `"${file.name}" (${formatBytes(file.size)}) exceeds the 100 MB ZIP size limit.`,
+        );
+      }
+
+      if (typeof file.slice === 'function' && typeof file.size === 'number') {
+        const zipEntries = await parseZipSource(createFileZipSource(file));
+        allEntries.push(...zipEntries);
+      } else {
+        const buffer = await file.arrayBuffer();
+        const zipEntries = await parseZipArchive(buffer);
+        allEntries.push(...zipEntries);
+      }
     } else if (isMarkdownFilename(file.name)) {
       const text = await file.text();
       if (text.length > MAX_SINGLE_FILE_BYTES) {
