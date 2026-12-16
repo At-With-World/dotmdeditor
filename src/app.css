@@ -170,7 +170,7 @@ html.dark .prose-editorial:not([data-force-light='true']) > h6::before {
   counter-increment: h1-counter;
   counter-reset: h2-counter 0 h3-counter 0 h4-counter 0 h5-counter 0 h6-counter 0;
   font-size: 2rem;
-  font-weight: 600;
+  font-weight: 500;
   line-height: 1.2;
   letter-spacing: -0.02em;
   padding-left: var(--outline-indent-1);
@@ -234,7 +234,7 @@ html.dark .prose-editorial:not([data-force-light='true']) > h6::before {
   counter-increment: h6-counter;
   font-family: var(--font-mono);
   font-size: 0.8125rem;
-  font-weight: 600;
+  font-weight: 500;
   line-height: 1.5;
   text-transform: uppercase;
   letter-spacing: 0.04em;
@@ -287,6 +287,25 @@ html.dark .prose-editorial:not([data-force-light='true']) > h6::before {
 
 .prose-editorial li.task-list-item {
   list-style: none;
+}
+
+/* Mermaid diagram zoom & lightbox SVG sizing */
+.mermaid-svg-scaled svg {
+  width: 100% !important;
+  height: auto !important;
+  max-width: none !important;
+}
+
+.mermaid-lightbox-svg {
+  width: min(88vw, 1100px);
+  display: flex;
+  justify-content: center;
+}
+
+.mermaid-lightbox-svg svg {
+  width: 100% !important;
+  height: auto !important;
+  max-width: none !important;
 }
 
 /* Footnotes */
@@ -583,6 +602,11 @@ html.theme-transitioning footer {
 
   .no-print {
     display: none !important;
+  }
+
+  .pdf-print-sheet .mermaid-svg-host {
+    width: auto !important;
+    min-width: 0 !important;
   }
 
   .pdf-print-sheet {

@@ -73,7 +73,7 @@ const BLOCK_STYLE_OPTIONS: ReadonlyArray<{
     syntax: '#',
     hierarchy: 'A.',
     indentClass: 'pl-0',
-    previewClass: 'font-serif text-base font-semibold',
+    previewClass: 'font-serif text-base font-medium',
     icon: Heading1,
   },
   {
@@ -118,7 +118,7 @@ const BLOCK_STYLE_OPTIONS: ReadonlyArray<{
     syntax: '######',
     hierarchy: '(1)',
     indentClass: 'pl-6',
-    previewClass: 'font-mono text-[11px] font-semibold uppercase tracking-wide',
+    previewClass: 'font-mono text-[11px] font-medium uppercase tracking-wide',
     icon: Heading6,
   },
 ];

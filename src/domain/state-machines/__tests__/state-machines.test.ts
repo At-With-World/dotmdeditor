@@ -24,6 +24,14 @@ import {
   mermaidRenderReducer,
 } from '../mermaid-render.machine.ts';
 import {
+  EXPANDED_MAX_ZOOM,
+  EXPANDED_MIN_ZOOM,
+  INITIAL_MERMAID_VIEWER_STATE,
+  INLINE_MAX_ZOOM,
+  INLINE_MIN_ZOOM,
+  mermaidViewerReducer,
+} from '../mermaid-viewer.machine.ts';
+import {
   clipboardReducer,
   INITIAL_CLIPBOARD_STATE,
 } from '../clipboard.machine.ts';
@@ -351,5 +359,65 @@ describe('mermaidRenderReducer, folderCreationReducer, clipboardReducer', () => 
     state = actionFeedbackReducer(state, { type: 'RESET' });
     assert.equal(state.status, 'idle');
     assert.equal(state.cycle, 2);
+  });
+
+  it('manages inline zoom bounds, expanded lightbox pan/zoom, and impossible-state guards in mermaidViewerReducer', () => {
+    let state = INITIAL_MERMAID_VIEWER_STATE;
+    assert.equal(state.mode, 'inline');
+    assert.equal(state.scale, 1);
+
+    // Panning while inline is ignored (impossible state guard)
+    assert.strictEqual(
+      mermaidViewerReducer(state, { type: 'PAN_START', clientX: 10, clientY: 20 }),
+      state,
+    );
+
+    // Inline zoom clamps cleanly between INLINE_MIN_ZOOM and INLINE_MAX_ZOOM
+    state = mermaidViewerReducer(state, { type: 'ZOOM_BY', delta: 5 });
+    assert.equal(state.scale, INLINE_MAX_ZOOM);
+    state = mermaidViewerReducer(state, { type: 'ZOOM_BY', delta: -10 });
+    assert.equal(state.scale, INLINE_MIN_ZOOM);
+
+    // Expand resets to 100% centered and supports wider zoom + drag-to-pan
+    state = mermaidViewerReducer(state, { type: 'OPEN_EXPANDED' });
+    assert.equal(state.mode, 'expanded');
+    assert.equal(state.scale, 1);
+    if (state.mode === 'expanded') {
+      assert.equal(state.panX, 0);
+      assert.equal(state.panY, 0);
+      assert.equal(state.interaction.kind, 'idle');
+    }
+
+    state = mermaidViewerReducer(state, { type: 'ZOOM_BY', delta: 10 });
+    assert.equal(state.scale, EXPANDED_MAX_ZOOM);
+    state = mermaidViewerReducer(state, { type: 'ZOOM_BY', delta: -10 });
+    assert.equal(state.scale, EXPANDED_MIN_ZOOM);
+
+    state = mermaidViewerReducer(state, { type: 'PAN_START', clientX: 100, clientY: 50 });
+    state = mermaidViewerReducer(state, { type: 'PAN_MOVE', clientX: 145, clientY: 80 });
+    if (state.mode === 'expanded') {
+      assert.equal(state.panX, 45);
+      assert.equal(state.panY, 30);
+      assert.equal(state.interaction.kind, 'panning');
+    }
+
+    state = mermaidViewerReducer(state, { type: 'PAN_END' });
+    if (state.mode === 'expanded') {
+      assert.equal(state.interaction.kind, 'idle');
+    }
+
+    // Reset restores scale=1 and pan=(0,0) while staying expanded
+    state = mermaidViewerReducer(state, { type: 'RESET_VIEW' });
+    assert.equal(state.mode, 'expanded');
+    if (state.mode === 'expanded') {
+      assert.equal(state.scale, 1);
+      assert.equal(state.panX, 0);
+      assert.equal(state.panY, 0);
+    }
+
+    // Close returns cleanly to inline 100%
+    state = mermaidViewerReducer(state, { type: 'CLOSE_EXPANDED' });
+    assert.equal(state.mode, 'inline');
+    assert.equal(state.scale, 1);
   });
 });
