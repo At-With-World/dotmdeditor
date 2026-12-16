@@ -117,14 +117,14 @@ export const Route = createFileRoute('/api/mcp')({
             );
           }
 
-          if (payload.length > 20) {
+          if (payload.length > 5) {
             return jsonResponse(
               {
                 jsonrpc: '2.0',
                 id: null,
                 error: {
                   code: -32600,
-                  message: 'Invalid Request: batch size exceeds limit of 20.',
+                  message: 'Invalid Request: batch size exceeds limit of 5.',
                 },
               },
               400,

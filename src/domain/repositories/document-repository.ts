@@ -1,8 +1,34 @@
 import type { FrontmatterData, MarkdownDocument } from '../entities/document';
 
+export interface DocumentMetadata {
+  readonly id: string;
+  readonly userId: string;
+  readonly folderId: string | null;
+  readonly title: string;
+  readonly frontmatter: FrontmatterData;
+  readonly createdAt: string;
+  readonly updatedAt: string;
+}
+
 export interface DocumentRepository {
   listByUser(userId: string): Promise<MarkdownDocument[]>;
+  listMetadataByUser(params: {
+    readonly userId: string;
+    readonly folderId?: string | null;
+    readonly limit?: number;
+  }): Promise<DocumentMetadata[]>;
   findByIdForUser(id: string, userId: string): Promise<MarkdownDocument | null>;
+  findByFolderAndTitle(params: {
+    readonly userId: string;
+    readonly folderId: string | null;
+    readonly title: string;
+  }): Promise<MarkdownDocument | null>;
+  searchByUser(params: {
+    readonly userId: string;
+    readonly query: string;
+    readonly folderIds?: readonly string[];
+    readonly limit: number;
+  }): Promise<MarkdownDocument[]>;
   existsForUser(id: string, userId: string): Promise<boolean>;
   create(doc: MarkdownDocument): Promise<void>;
   updateContent(params: {

@@ -29,6 +29,7 @@ function createInMemoryEnv() {
   let idCounter = 1;
   let tokenCounter = 1;
   let apiTokenCounter = 1;
+  let touchLastUsedCount = 0;
   let nowMs = Date.parse('2026-06-01T12:00:00.000Z');
 
   const clock: Clock = {
@@ -55,9 +56,61 @@ function createInMemoryEnv() {
         .filter((d) => d.userId === userId)
         .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
     },
+    async listMetadataByUser(params) {
+      let rows = [...docs.values()]
+        .filter((d) => d.userId === params.userId)
+        .filter((d) =>
+          params.folderId !== undefined ? d.folderId === params.folderId : true,
+        )
+        .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+      if (params.limit !== undefined) {
+        rows = rows.slice(0, params.limit);
+      }
+      return rows.map(({ id, userId, folderId, title, frontmatter, createdAt, updatedAt }) => ({
+        id,
+        userId,
+        folderId,
+        title,
+        frontmatter,
+        createdAt,
+        updatedAt,
+      }));
+    },
     async findByIdForUser(id, userId) {
       const d = docs.get(id);
       return d && d.userId === userId ? d : null;
+    },
+    async findByFolderAndTitle(params) {
+      const lowerTitle = params.title.toLowerCase();
+      return (
+        [...docs.values()].find(
+          (d) =>
+            d.userId === params.userId &&
+            d.folderId === params.folderId &&
+            d.title.toLowerCase() === lowerTitle,
+        ) ?? null
+      );
+    },
+    async searchByUser(params) {
+      if (params.folderIds !== undefined && params.folderIds.length === 0) {
+        return [];
+      }
+      const queryLower = params.query.toLowerCase();
+      const folderSet = params.folderIds ? new Set(params.folderIds) : null;
+      return [...docs.values()]
+        .filter((d) => {
+          if (d.userId !== params.userId) return false;
+          if (folderSet && (!d.folderId || !folderSet.has(d.folderId))) {
+            return false;
+          }
+          return (
+            d.title.toLowerCase().includes(queryLower) ||
+            d.bodyContent.toLowerCase().includes(queryLower) ||
+            JSON.stringify(d.frontmatter).toLowerCase().includes(queryLower)
+          );
+        })
+        .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
+        .slice(0, params.limit);
     },
     async existsForUser(id, userId) {
       const d = docs.get(id);
@@ -240,6 +293,7 @@ function createInMemoryEnv() {
       apiTokens.set(record.id, record);
     },
     async touchLastUsed(p) {
+      touchLastUsedCount += 1;
       const t = apiTokens.get(p.id);
       if (t) apiTokens.set(p.id, { ...t, lastUsedAt: p.lastUsedAt });
     },
@@ -253,6 +307,7 @@ function createInMemoryEnv() {
 
   return {
     advanceMs,
+    getTouchLastUsedCount: () => touchLastUsedCount,
     documents: createDocumentUseCases({ documentRepo, folderRepo, idGenerator, clock }),
     folders: createFolderUseCases({ folderRepo, documentRepo, idGenerator, clock }),
     imports: createImportUseCases({ documentRepo, folderRepo, idGenerator, clock }),
@@ -538,10 +593,21 @@ describe('Application Use Cases (Clean Architecture, in-memory ports)', () => {
     assert.deepEqual(created.token.scopes, ['docs:read', 'docs:write']);
     assert.ok(created.token.expiresAt !== null);
 
-    // Authenticates valid token & updates lastUsedAt
+    // Authenticates valid token & throttles lastUsedAt writes to once per 15 minutes
     const actor = await env.apiTokens.authenticateToken(created.plaintextToken);
     assert.equal(actor?.userId, 'u1');
     assert.deepEqual(actor?.scopes, ['docs:read', 'docs:write']);
+    assert.equal(env.getTouchLastUsedCount(), 1);
+
+    // Calling again 5 minutes later should NOT write lastUsedAt again
+    env.advanceMs(5 * 60 * 1000);
+    await env.apiTokens.authenticateToken(created.plaintextToken);
+    assert.equal(env.getTouchLastUsedCount(), 1);
+
+    // Calling again after 15+ minutes updates lastUsedAt
+    env.advanceMs(11 * 60 * 1000);
+    await env.apiTokens.authenticateToken(created.plaintextToken);
+    assert.equal(env.getTouchLastUsedCount(), 2);
 
     // Rejects unknown token
     assert.equal(

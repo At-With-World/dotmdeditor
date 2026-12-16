@@ -22,6 +22,8 @@ import type {
   TokenGenerator,
 } from '../../domain/repositories/ports';
 
+export const API_TOKEN_LAST_USED_THROTTLE_MS = 15 * 60 * 1000; // 15 minutes
+
 export interface ApiTokenUseCaseDeps {
   readonly apiTokenRepo: ApiTokenRepository;
   readonly tokenGenerator: TokenGenerator;
@@ -114,17 +116,25 @@ export function createApiTokenUseCases(deps: ApiTokenUseCaseDeps) {
       const record = await apiTokenRepo.findByTokenHash(tokenHash);
       if (!record) return null;
 
+      const nowMs = clock.nowMs();
       if (record.revokedAt !== null) return null;
-      if (isApiTokenExpired(record.expiresAt, clock.nowMs())) return null;
+      if (isApiTokenExpired(record.expiresAt, nowMs)) return null;
 
-      // Best-effort lastUsedAt update; never block an authenticated request if it fails
-      try {
-        await apiTokenRepo.touchLastUsed({
-          id: record.id,
-          lastUsedAt: clock.nowIso(),
-        });
-      } catch {
-        // Ignore non-critical telemetry update error
+      // Throttle lastUsedAt writes to at most once every 15 minutes to preserve D1 Free tier write quota
+      const lastUsedMs = record.lastUsedAt ? Date.parse(record.lastUsedAt) : NaN;
+      const shouldTouchLastUsed =
+        Number.isNaN(lastUsedMs) ||
+        nowMs - lastUsedMs >= API_TOKEN_LAST_USED_THROTTLE_MS;
+
+      if (shouldTouchLastUsed) {
+        try {
+          await apiTokenRepo.touchLastUsed({
+            id: record.id,
+            lastUsedAt: clock.nowIso(),
+          });
+        } catch {
+          // Ignore non-critical telemetry update error
+        }
       }
 
       return {

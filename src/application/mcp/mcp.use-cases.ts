@@ -33,7 +33,7 @@ export const MCP_SUPPORTED_PROTOCOL_VERSIONS = [
   '2025-03-26',
   '2024-11-05',
 ] as const;
-export const MAX_MCP_DOCUMENT_BYTES = 512 * 1024; // 512 KB
+export const MAX_MCP_DOCUMENT_BYTES = 300 * 1024; // 300 KB (keeps raw_content + body_content safely under D1's 1 MB row limit)
 
 export interface McpUseCaseDeps {
   readonly documentRepo: DocumentRepository;
@@ -600,10 +600,7 @@ export function createMcpUseCases(deps: McpUseCaseDeps) {
           const folderPathFilter = asOptionalString(rawArgs, 'folderPath');
           const limit = asOptionalNumber(rawArgs, 'limit', 50, 1, 200);
 
-          const [docs, folders] = await Promise.all([
-            documentRepo.listByUser(actor.userId),
-            folderRepo.listByUser(actor.userId),
-          ]);
+          const folders = await folderRepo.listByUser(actor.userId);
           const pathMap = buildFolderPathMap(folders);
 
           let targetFolderId: string | null | undefined = folderIdFilter;
@@ -622,22 +619,23 @@ export function createMcpUseCases(deps: McpUseCaseDeps) {
             targetFolderId = matchedEntry[0];
           }
 
-          const filtered = docs
-            .filter((d) =>
-              targetFolderId !== undefined ? d.folderId === targetFolderId : true,
-            )
-            .slice(0, limit)
-            .map((d) => ({
-              id: d.id,
-              title: d.title,
-              folderId: d.folderId,
-              folderPath: d.folderId ? (pathMap.get(d.folderId) ?? null) : null,
-              frontmatter: d.frontmatter,
-              updatedAt: d.updatedAt,
-              editorUrl: buildEditorUrl(baseOrigin, d.id),
-            }));
+          const docs = await documentRepo.listMetadataByUser({
+            userId: actor.userId,
+            folderId: targetFolderId,
+            limit,
+          });
 
-          return toolResultText({ count: filtered.length, documents: filtered });
+          const items = docs.map((d) => ({
+            id: d.id,
+            title: d.title,
+            folderId: d.folderId,
+            folderPath: d.folderId ? (pathMap.get(d.folderId) ?? null) : null,
+            frontmatter: d.frontmatter,
+            updatedAt: d.updatedAt,
+            editorUrl: buildEditorUrl(baseOrigin, d.id),
+          }));
+
+          return toolResultText({ count: items.length, documents: items });
         }
 
         case 'get_document': {
@@ -664,49 +662,56 @@ export function createMcpUseCases(deps: McpUseCaseDeps) {
 
         case 'search_documents': {
           const query = asRequiredString(rawArgs, 'query').trim();
+          if (!query) {
+            return toolResultText('Parameter "query" must not be empty.', true);
+          }
           const folderPathFilter = asOptionalString(rawArgs, 'folderPath');
           const limit = asOptionalNumber(rawArgs, 'limit', 20, 1, 50);
 
-          const [docs, folders] = await Promise.all([
-            documentRepo.listByUser(actor.userId),
-            folderRepo.listByUser(actor.userId),
-          ]);
+          const folders = await folderRepo.listByUser(actor.userId);
           const pathMap = buildFolderPathMap(folders);
           const queryLower = query.toLowerCase();
-          const normalizedFolderPrefix = folderPathFilter
-            ? normalizeArchivePath(folderPathFilter).toLowerCase()
-            : null;
 
-          const matches = docs
-            .filter((doc) => {
-              if (normalizedFolderPrefix) {
-                const docPath = doc.folderId
-                  ? (pathMap.get(doc.folderId) ?? '').toLowerCase()
-                  : '';
-                if (
-                  docPath !== normalizedFolderPrefix &&
-                  !docPath.startsWith(`${normalizedFolderPrefix}/`)
-                ) {
-                  return false;
-                }
-              }
-              const inTitle = doc.title.toLowerCase().includes(queryLower);
-              const inBody = doc.bodyContent.toLowerCase().includes(queryLower);
-              const inFrontmatter = JSON.stringify(doc.frontmatter)
-                .toLowerCase()
-                .includes(queryLower);
-              return inTitle || inBody || inFrontmatter;
-            })
-            .slice(0, limit)
-            .map((doc) => ({
-              id: doc.id,
-              title: doc.title,
-              folderId: doc.folderId,
-              folderPath: doc.folderId ? (pathMap.get(doc.folderId) ?? null) : null,
-              snippet: createSearchSnippet(doc.bodyContent, queryLower),
-              updatedAt: doc.updatedAt,
-              editorUrl: buildEditorUrl(baseOrigin, doc.id),
-            }));
+          let folderIds: string[] | undefined;
+          if (folderPathFilter) {
+            const normalizedFolderPrefix = normalizeArchivePath(
+              folderPathFilter,
+            ).toLowerCase();
+            folderIds = Array.from(pathMap.entries())
+              .filter(([, path]) => {
+                const lowerPath = path.toLowerCase();
+                return (
+                  lowerPath === normalizedFolderPrefix ||
+                  lowerPath.startsWith(`${normalizedFolderPrefix}/`)
+                );
+              })
+              .map(([id]) => id);
+
+            if (folderIds.length === 0) {
+              return toolResultText({
+                query,
+                count: 0,
+                results: [],
+              });
+            }
+          }
+
+          const matchedDocs = await documentRepo.searchByUser({
+            userId: actor.userId,
+            query,
+            folderIds,
+            limit,
+          });
+
+          const matches = matchedDocs.map((doc) => ({
+            id: doc.id,
+            title: doc.title,
+            folderId: doc.folderId,
+            folderPath: doc.folderId ? (pathMap.get(doc.folderId) ?? null) : null,
+            snippet: createSearchSnippet(doc.bodyContent, queryLower),
+            updatedAt: doc.updatedAt,
+            editorUrl: buildEditorUrl(baseOrigin, doc.id),
+          }));
 
           return toolResultText({
             query,
@@ -811,13 +816,11 @@ export function createMcpUseCases(deps: McpUseCaseDeps) {
               folderIdInput,
               folderPathInput,
             );
-            const docs = await documentRepo.listByUser(actor.userId);
-            existingDoc =
-              docs.find(
-                (d) =>
-                  d.folderId === targetFolder.folderId &&
-                  d.title.toLowerCase() === title.toLowerCase(),
-              ) ?? null;
+            existingDoc = await documentRepo.findByFolderAndTitle({
+              userId: actor.userId,
+              folderId: targetFolder.folderId,
+              title,
+            });
           }
 
           const now = clock.nowIso();
