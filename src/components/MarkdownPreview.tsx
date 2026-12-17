@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useRef } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import remarkMath from 'remark-math';
@@ -217,8 +217,6 @@ function extractFencedCodeFromPre(children: React.ReactNode): {
   return { code: raw, language };
 }
 
-const highlightTimers = new WeakMap<HTMLElement, number>();
-
 function findAnchorTargetElement(
   container: HTMLElement | null,
   targetId: string,
@@ -252,31 +250,17 @@ function findAnchorTargetElement(
   return null;
 }
 
-function flashHeadingHighlight(element: HTMLElement): void {
-  if (typeof window === 'undefined') return;
-  const existingTimer = highlightTimers.get(element);
-  if (existingTimer !== undefined) {
-    window.clearTimeout(existingTimer);
-  }
-  element.removeAttribute('data-heading-highlighted');
-  void element.offsetWidth;
-  element.setAttribute('data-heading-highlighted', 'true');
-  const timerId = window.setTimeout(() => {
-    element.removeAttribute('data-heading-highlighted');
-    highlightTimers.delete(element);
-  }, 1500);
-  highlightTimers.set(element, timerId);
-}
-
 interface HeadingAnchorLinkProps {
   readonly id: string;
   readonly label: string;
+  readonly isActive?: boolean;
   readonly onNavigate: (id: string) => boolean;
 }
 
 const HeadingAnchorLink: React.FC<HeadingAnchorLinkProps> = ({
   id,
   label,
+  isActive = false,
   onNavigate,
 }) => {
   const { copied, copy } = useClipboardCopy(1800);
@@ -299,7 +283,9 @@ const HeadingAnchorLink: React.FC<HeadingAnchorLinkProps> = ({
       className={`heading-anchor no-print not-prose inline-flex items-center justify-center align-middle ml-2 p-1 rounded-md transition-opacity duration-150 focus-visible:opacity-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-500 ${
         copied
           ? 'opacity-100 text-success dark:text-emerald-400 bg-emerald-500/10'
-          : 'opacity-50 sm:opacity-0 sm:group-hover/heading:opacity-100 text-text-muted-light dark:text-text-muted-dark hover:text-brand-500 dark:hover:text-accent-soft hover:bg-surface-muted-light dark:hover:bg-surface-muted-dark'
+          : isActive
+            ? 'opacity-100 text-brand-500 dark:text-accent-soft hover:bg-surface-muted-light dark:hover:bg-surface-muted-dark'
+            : 'opacity-50 sm:opacity-0 sm:group-hover/heading:opacity-100 text-text-muted-light dark:text-text-muted-dark hover:text-brand-500 dark:hover:text-accent-soft hover:bg-surface-muted-light dark:hover:bg-surface-muted-dark'
       }`}
     >
       {copied ? (
@@ -345,6 +331,7 @@ export const MarkdownPreview: React.FC<MarkdownPreviewProps> = ({
   const effectiveHeadingLinks = enableHeadingLinks && !forceLight;
   const articleRef = useRef<HTMLElement | null>(null);
   const scrolledHashRef = useRef<string | null>(null);
+  const [activeAnchorId, setActiveAnchorId] = useState<string | null>(null);
   const parsed = useMemo(() => parseFrontmatter(rawContent), [rawContent]);
   const detailEntries = useMemo(
     () => Object.entries(parsed.frontmatter),
@@ -358,7 +345,7 @@ export const MarkdownPreview: React.FC<MarkdownPreviewProps> = ({
 
       const resolvedId = targetEl.id || targetId;
       targetEl.scrollIntoView({ behavior: 'smooth', block: 'start' });
-      flashHeadingHighlight(targetEl);
+      setActiveAnchorId(resolvedId);
 
       if (updateHistory && effectiveHeadingLinks && typeof window !== 'undefined') {
         const nextHash = `#${encodeURIComponent(resolvedId)}`;
@@ -378,12 +365,16 @@ export const MarkdownPreview: React.FC<MarkdownPreviewProps> = ({
   );
 
   useEffect(() => {
-    if (!effectiveHeadingLinks || typeof window === 'undefined') return;
+    if (!effectiveHeadingLinks || typeof window === 'undefined') {
+      setActiveAnchorId(null);
+      return;
+    }
 
     const scrollFromLocationHash = (forceScroll: boolean) => {
       const target = resolveHeadingAnchorTarget(window.location.hash);
       if (!target) {
         scrolledHashRef.current = null;
+        setActiveAnchorId(null);
         return;
       }
       if (!forceScroll && scrolledHashRef.current === target) {
@@ -419,15 +410,23 @@ export const MarkdownPreview: React.FC<MarkdownPreviewProps> = ({
   ) => {
     const plainText = extractPlainText(children).trim();
     const resolvedId = id || slugifyHeading(plainText) || undefined;
+    const isActiveAnchor =
+      effectiveHeadingLinks && Boolean(resolvedId && activeAnchorId === resolvedId);
     const mergedClassName = className ? `group/heading ${className}` : 'group/heading';
     return (
-      <Tag id={resolvedId} className={mergedClassName} {...props}>
+      <Tag
+        id={resolvedId}
+        data-heading-active={isActiveAnchor ? 'true' : undefined}
+        className={mergedClassName}
+        {...props}
+      >
         <span className="heading-text">
-          {children}
+          <span className="heading-label">{children}</span>
           {effectiveHeadingLinks && resolvedId && (
             <HeadingAnchorLink
               id={resolvedId}
               label={plainText || resolvedId}
+              isActive={isActiveAnchor}
               onNavigate={(targetId) => navigateToHeading(targetId, true)}
             />
           )}

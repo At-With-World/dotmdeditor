@@ -139,38 +139,45 @@
   vertical-align: middle;
 }
 
-@keyframes heading-target-highlight {
-  0% {
-    background-color: rgba(194, 85, 26, 0.14);
+.prose-editorial .heading-label {
+  display: inline;
+  box-decoration-break: clone;
+  -webkit-box-decoration-break: clone;
+}
+
+@keyframes heading-marker-draw {
+  from {
+    background-size: 0% 0.42em;
   }
-  70% {
-    background-color: rgba(194, 85, 26, 0.08);
-  }
-  100% {
-    background-color: transparent;
+  to {
+    background-size: 100% 0.42em;
   }
 }
 
-@keyframes heading-target-highlight-dark {
-  0% {
-    background-color: rgba(224, 122, 63, 0.18);
-  }
-  70% {
-    background-color: rgba(224, 122, 63, 0.1);
-  }
-  100% {
-    background-color: transparent;
-  }
-}
-
-.prose-editorial :is(h1, h2, h3, h4, h5, h6)[data-heading-highlighted='true'] {
-  animation: heading-target-highlight 1400ms var(--ease-calm) both;
+.prose-editorial :is(h1, h2, h3, h4, h5, h6)[data-heading-active='true'] .heading-label {
+  background-image: linear-gradient(
+    120deg,
+    rgba(224, 122, 63, 0.34) 0%,
+    rgba(194, 85, 26, 0.24) 100%
+  );
+  background-repeat: no-repeat;
+  background-position: 0 88%;
+  background-size: 100% 0.42em;
+  padding: 0 0.14em;
+  margin: 0 -0.14em;
+  border-radius: 0.18em;
+  animation: heading-marker-draw 360ms var(--ease-calm) both;
 }
 
 html.dark
   .prose-editorial:not([data-force-light='true'])
-  :is(h1, h2, h3, h4, h5, h6)[data-heading-highlighted='true'] {
-  animation: heading-target-highlight-dark 1400ms var(--ease-calm) both;
+  :is(h1, h2, h3, h4, h5, h6)[data-heading-active='true']
+  .heading-label {
+  background-image: linear-gradient(
+    120deg,
+    rgba(224, 122, 63, 0.4) 0%,
+    rgba(224, 122, 63, 0.26) 100%
+  );
 }
 
 .prose-editorial > h1[data-heading-code]::before,
@@ -558,7 +565,7 @@ html.theme-transitioning footer {
   .micro-theme-icon,
   .micro-shake,
   .micro-ink-pulse,
-  .prose-editorial :is(h1, h2, h3, h4, h5, h6)[data-heading-highlighted='true'] {
+  .prose-editorial :is(h1, h2, h3, h4, h5, h6)[data-heading-active='true'] .heading-label {
     animation: none !important;
   }
 
@@ -615,6 +622,10 @@ html.theme-transitioning footer {
 
   .no-print {
     display: none !important;
+  }
+
+  .prose-editorial .heading-label {
+    background-image: none !important;
   }
 
   .pdf-print-sheet .mermaid-svg-host {
