@@ -135,7 +135,11 @@ const GuideExampleCard: React.FC<ExampleCardProps> = ({
             Live Preview
           </span>
           <div className="min-w-0 [&_.prose]:text-sm [&_.prose_p]:my-2 [&_.prose_pre]:my-2">
-            <MarkdownPreview rawContent={item.markdown} theme={theme} />
+            <MarkdownPreview
+              rawContent={item.markdown}
+              theme={theme}
+              enableHeadingLinks={false}
+            />
           </div>
         </div>
       </div>

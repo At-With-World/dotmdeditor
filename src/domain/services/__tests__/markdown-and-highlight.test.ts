@@ -4,6 +4,7 @@ import { tokenizeCode } from '../code-highlight.ts';
 import {
   applyBlockHeadingPrefix,
   parseMermaidFrontmatter,
+  resolveHeadingAnchorTarget,
   sanitizeFilename,
   slugifyHeading,
 } from '../markdown.ts';
@@ -197,5 +198,85 @@ describe('markdown & code-highlight domain services', () => {
       title: null,
       chartBody: 'flowchart LR\n  A --> B',
     });
+  });
+
+  it('resolves in-page heading anchor targets safely', () => {
+    assert.equal(resolveHeadingAnchorTarget('#quick-tips'), 'quick-tips');
+    assert.equal(resolveHeadingAnchorTarget('#Bagian%20Satu'), 'Bagian Satu');
+    assert.equal(resolveHeadingAnchorTarget('#%E0%A4%A'), '%E0%A4%A');
+    assert.equal(resolveHeadingAnchorTarget('#'), null);
+    assert.equal(resolveHeadingAnchorTarget('https://example.com#section'), null);
+    assert.equal(resolveHeadingAnchorTarget('/editor/123'), null);
+    assert.equal(resolveHeadingAnchorTarget(undefined), null);
+  });
+
+  it('assigns unique deterministic heading IDs across duplicate and nested headings', () => {
+    const tree: HastNode = {
+      type: 'root',
+      children: [
+        {
+          type: 'element',
+          tagName: 'h1',
+          properties: {},
+          children: [{ type: 'text', value: 'Overview' }],
+        },
+        {
+          type: 'element',
+          tagName: 'h2',
+          properties: {},
+          children: [
+            { type: 'text', value: 'Quick ' },
+            {
+              type: 'element',
+              tagName: 'code',
+              properties: {},
+              children: [{ type: 'text', value: 'Tips' }],
+            },
+          ],
+        },
+        {
+          type: 'element',
+          tagName: 'h2',
+          properties: {},
+          children: [{ type: 'text', value: 'Notes' }],
+        },
+        {
+          type: 'element',
+          tagName: 'h3',
+          properties: {},
+          children: [{ type: 'text', value: 'Notes 2' }],
+        },
+        {
+          type: 'element',
+          tagName: 'h3',
+          properties: {},
+          children: [{ type: 'text', value: 'Notes' }],
+        },
+        {
+          type: 'element',
+          tagName: 'blockquote',
+          properties: {},
+          children: [
+            {
+              type: 'element',
+              tagName: 'h4',
+              properties: {},
+              children: [{ type: 'text', value: 'Notes' }],
+            },
+          ],
+        },
+      ],
+    };
+
+    rehypeHeadingSections()(tree);
+    const children = tree.children ?? [];
+    assert.equal(children[0]?.properties?.id, 'overview');
+    assert.equal(children[1]?.properties?.id, 'quick-tips');
+    assert.equal(children[2]?.properties?.id, 'notes');
+    assert.equal(children[3]?.properties?.id, 'notes-2');
+    // Skips `notes-2` because it is already taken
+    assert.equal(children[4]?.properties?.id, 'notes-3');
+    // Nested heading inside blockquote also gets a unique ID
+    assert.equal(children[5]?.children?.[0]?.properties?.id, 'notes-4');
   });
 });

@@ -179,6 +179,18 @@ export function slugifyHeading(text: string): string {
     .replace(/^-+|-+$/g, '');
 }
 
+export function resolveHeadingAnchorTarget(href: string | undefined): string | null {
+  if (typeof href !== 'string' || !href.startsWith('#') || href.length <= 1) {
+    return null;
+  }
+  const rawFragment = href.slice(1);
+  try {
+    return decodeURIComponent(rawFragment);
+  } catch {
+    return rawFragment;
+  }
+}
+
 export interface ParsedMermaidChart {
   readonly title: string | null;
   readonly chartBody: string;

@@ -1,4 +1,4 @@
-import React, { useMemo } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef } from 'react';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import remarkMath from 'remark-math';
@@ -11,13 +11,18 @@ import {
   Flame,
   Info,
   Lightbulb,
+  Link2,
   MessageSquareWarning,
 } from 'lucide-react';
 import {
   tokenizeCode,
   type CodeTokenType,
 } from '../domain/services/code-highlight';
-import { parseFrontmatter, slugifyHeading } from '../domain/services/markdown';
+import {
+  parseFrontmatter,
+  resolveHeadingAnchorTarget,
+  slugifyHeading,
+} from '../domain/services/markdown';
 import { rehypeHeadingSections } from '../domain/services/rehype-heading-sections';
 import { remarkUnderline } from '../domain/services/remark-underline';
 import { useClipboardCopy } from '../lib/use-clipboard';
@@ -212,10 +217,107 @@ function extractFencedCodeFromPre(children: React.ReactNode): {
   return { code: raw, language };
 }
 
+const highlightTimers = new WeakMap<HTMLElement, number>();
+
+function findAnchorTargetElement(
+  container: HTMLElement | null,
+  targetId: string,
+): HTMLElement | null {
+  const normalizedSlug = slugifyHeading(targetId);
+
+  if (container) {
+    const candidates = container.querySelectorAll<HTMLElement>('[id]');
+    for (const el of candidates) {
+      if (el.id === targetId) {
+        return el;
+      }
+    }
+    if (normalizedSlug && normalizedSlug !== targetId) {
+      for (const el of candidates) {
+        if (el.id === normalizedSlug) {
+          return el;
+        }
+      }
+    }
+  }
+
+  if (typeof document !== 'undefined') {
+    const byId = document.getElementById(targetId);
+    if (byId) return byId;
+    if (normalizedSlug && normalizedSlug !== targetId) {
+      return document.getElementById(normalizedSlug);
+    }
+  }
+
+  return null;
+}
+
+function flashHeadingHighlight(element: HTMLElement): void {
+  if (typeof window === 'undefined') return;
+  const existingTimer = highlightTimers.get(element);
+  if (existingTimer !== undefined) {
+    window.clearTimeout(existingTimer);
+  }
+  element.removeAttribute('data-heading-highlighted');
+  void element.offsetWidth;
+  element.setAttribute('data-heading-highlighted', 'true');
+  const timerId = window.setTimeout(() => {
+    element.removeAttribute('data-heading-highlighted');
+    highlightTimers.delete(element);
+  }, 1500);
+  highlightTimers.set(element, timerId);
+}
+
+interface HeadingAnchorLinkProps {
+  readonly id: string;
+  readonly label: string;
+  readonly onNavigate: (id: string) => boolean;
+}
+
+const HeadingAnchorLink: React.FC<HeadingAnchorLinkProps> = ({
+  id,
+  label,
+  onNavigate,
+}) => {
+  const { copied, copy } = useClipboardCopy(1800);
+
+  const handleClick = (event: React.MouseEvent<HTMLAnchorElement>) => {
+    event.preventDefault();
+    onNavigate(id);
+    if (typeof window !== 'undefined') {
+      const url = `${window.location.origin}${window.location.pathname}${window.location.search}#${encodeURIComponent(id)}`;
+      void copy(url);
+    }
+  };
+
+  return (
+    <a
+      href={`#${encodeURIComponent(id)}`}
+      onClick={handleClick}
+      aria-label={copied ? 'Heading link copied' : `Copy link to ${label}`}
+      title={copied ? 'Link copied' : 'Copy link to heading'}
+      className={`heading-anchor no-print not-prose inline-flex items-center justify-center align-middle ml-2 p-1 rounded-md transition-opacity duration-150 focus-visible:opacity-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-500 ${
+        copied
+          ? 'opacity-100 text-success dark:text-emerald-400 bg-emerald-500/10'
+          : 'opacity-50 sm:opacity-0 sm:group-hover/heading:opacity-100 text-text-muted-light dark:text-text-muted-dark hover:text-brand-500 dark:hover:text-accent-soft hover:bg-surface-muted-light dark:hover:bg-surface-muted-dark'
+      }`}
+    >
+      {copied ? (
+        <Check className="w-3.5 h-3.5 micro-check-draw" strokeWidth={2} />
+      ) : (
+        <Link2 className="w-3.5 h-3.5" strokeWidth={1.75} />
+      )}
+    </a>
+  );
+};
+
+type HeadingTag = 'h1' | 'h2' | 'h3' | 'h4' | 'h5' | 'h6';
+
 interface MarkdownPreviewProps {
   readonly rawContent: string;
   readonly theme: ThemeMode;
   readonly forceLight?: boolean;
+  readonly enableHeadingLinks?: boolean;
 }
 
 function formatDetailValue(value: unknown): string {
@@ -237,13 +339,102 @@ export const MarkdownPreview: React.FC<MarkdownPreviewProps> = ({
   rawContent,
   theme,
   forceLight = false,
+  enableHeadingLinks = true,
 }) => {
   const effectiveTheme: ThemeMode = forceLight ? 'light' : theme;
+  const effectiveHeadingLinks = enableHeadingLinks && !forceLight;
+  const articleRef = useRef<HTMLElement | null>(null);
+  const scrolledHashRef = useRef<string | null>(null);
   const parsed = useMemo(() => parseFrontmatter(rawContent), [rawContent]);
   const detailEntries = useMemo(
     () => Object.entries(parsed.frontmatter),
     [parsed.frontmatter],
   );
+
+  const navigateToHeading = useCallback(
+    (targetId: string, updateHistory = true): boolean => {
+      const targetEl = findAnchorTargetElement(articleRef.current, targetId);
+      if (!targetEl) return false;
+
+      const resolvedId = targetEl.id || targetId;
+      targetEl.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      flashHeadingHighlight(targetEl);
+
+      if (updateHistory && effectiveHeadingLinks && typeof window !== 'undefined') {
+        const nextHash = `#${encodeURIComponent(resolvedId)}`;
+        if (window.location.hash !== nextHash) {
+          window.history.replaceState(
+            null,
+            '',
+            `${window.location.pathname}${window.location.search}${nextHash}`,
+          );
+        }
+        scrolledHashRef.current = resolvedId;
+      }
+
+      return true;
+    },
+    [effectiveHeadingLinks],
+  );
+
+  useEffect(() => {
+    if (!effectiveHeadingLinks || typeof window === 'undefined') return;
+
+    const scrollFromLocationHash = (forceScroll: boolean) => {
+      const target = resolveHeadingAnchorTarget(window.location.hash);
+      if (!target) {
+        scrolledHashRef.current = null;
+        return;
+      }
+      if (!forceScroll && scrolledHashRef.current === target) {
+        return;
+      }
+      window.requestAnimationFrame(() => {
+        if (navigateToHeading(target, false)) {
+          scrolledHashRef.current = target;
+        }
+      });
+    };
+
+    scrollFromLocationHash(false);
+
+    const handleHashChange = () => {
+      scrollFromLocationHash(true);
+    };
+    window.addEventListener('hashchange', handleHashChange);
+    return () => {
+      window.removeEventListener('hashchange', handleHashChange);
+    };
+  }, [effectiveHeadingLinks, navigateToHeading, parsed.bodyContent]);
+
+  const renderHeading = (
+    Tag: HeadingTag,
+    {
+      children,
+      id,
+      className,
+      node: _node,
+      ...props
+    }: React.HTMLAttributes<HTMLHeadingElement> & { readonly node?: unknown },
+  ) => {
+    const plainText = extractPlainText(children).trim();
+    const resolvedId = id || slugifyHeading(plainText) || undefined;
+    const mergedClassName = className ? `group/heading ${className}` : 'group/heading';
+    return (
+      <Tag id={resolvedId} className={mergedClassName} {...props}>
+        <span className="heading-text">
+          {children}
+          {effectiveHeadingLinks && resolvedId && (
+            <HeadingAnchorLink
+              id={resolvedId}
+              label={plainText || resolvedId}
+              onNavigate={(targetId) => navigateToHeading(targetId, true)}
+            />
+          )}
+        </span>
+      </Tag>
+    );
+  };
 
   // Keep stable component identities so interactive table filter state survives re-renders
   const MarkdownTable = useMemo(() => {
@@ -357,6 +548,7 @@ export const MarkdownPreview: React.FC<MarkdownPreviewProps> = ({
 
       {parsed.bodyContent.trim() ? (
         <article
+          ref={articleRef}
           data-force-light={forceLight ? 'true' : undefined}
           className={`prose prose-stone ${
             forceLight ? '' : 'dark:prose-invert'
@@ -370,53 +562,23 @@ export const MarkdownPreview: React.FC<MarkdownPreviewProps> = ({
             remarkPlugins={[remarkGfm, remarkMath, remarkUnderline]}
             rehypePlugins={[rehypeKatex, rehypeHeadingSections]}
             components={{
-              h1({ children, ...props }) {
-                const id = slugifyHeading(extractPlainText(children));
-                return (
-                  <h1 id={id || undefined} {...props}>
-                    <span className="heading-text">{children}</span>
-                  </h1>
-                );
+              h1(props) {
+                return renderHeading('h1', props);
               },
-              h2({ children, ...props }) {
-                const id = slugifyHeading(extractPlainText(children));
-                return (
-                  <h2 id={id || undefined} {...props}>
-                    <span className="heading-text">{children}</span>
-                  </h2>
-                );
+              h2(props) {
+                return renderHeading('h2', props);
               },
-              h3({ children, ...props }) {
-                const id = slugifyHeading(extractPlainText(children));
-                return (
-                  <h3 id={id || undefined} {...props}>
-                    <span className="heading-text">{children}</span>
-                  </h3>
-                );
+              h3(props) {
+                return renderHeading('h3', props);
               },
-              h4({ children, ...props }) {
-                const id = slugifyHeading(extractPlainText(children));
-                return (
-                  <h4 id={id || undefined} {...props}>
-                    <span className="heading-text">{children}</span>
-                  </h4>
-                );
+              h4(props) {
+                return renderHeading('h4', props);
               },
-              h5({ children, ...props }) {
-                const id = slugifyHeading(extractPlainText(children));
-                return (
-                  <h5 id={id || undefined} {...props}>
-                    <span className="heading-text">{children}</span>
-                  </h5>
-                );
+              h5(props) {
+                return renderHeading('h5', props);
               },
-              h6({ children, ...props }) {
-                const id = slugifyHeading(extractPlainText(children));
-                return (
-                  <h6 id={id || undefined} {...props}>
-                    <span className="heading-text">{children}</span>
-                  </h6>
-                );
+              h6(props) {
+                return renderHeading('h6', props);
               },
               u({ children, ...props }) {
                 return (
@@ -425,15 +587,28 @@ export const MarkdownPreview: React.FC<MarkdownPreviewProps> = ({
                   </u>
                 );
               },
-              a({ href, children, ...props }) {
+              a({ href, children, onClick, ...props }) {
                 const isExternal =
                   typeof href === 'string' &&
                   (href.startsWith('http://') || href.startsWith('https://'));
+                const anchorTarget = resolveHeadingAnchorTarget(href);
+
+                const handleClick = anchorTarget
+                  ? (event: React.MouseEvent<HTMLAnchorElement>) => {
+                      onClick?.(event);
+                      if (event.defaultPrevented) return;
+                      if (navigateToHeading(anchorTarget, true)) {
+                        event.preventDefault();
+                      }
+                    }
+                  : onClick;
+
                 return (
                   <a
                     href={href}
                     target={isExternal ? '_blank' : undefined}
                     rel={isExternal ? 'noopener noreferrer' : undefined}
+                    onClick={handleClick}
                     {...props}
                   >
                     {children}
